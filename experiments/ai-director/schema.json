@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "order": {"type":"array","items":{"type":"string"}},
+    "drop": {"type":"array","items":{"type":"string"}},
+    "review": {"type":"array","items":{"type":"array","items":{"type":"string"}}}
+  },
+  "required": ["order","drop","review"]
+}
