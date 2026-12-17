@@ -171,12 +171,17 @@ def retry(request: Request, project: str, job: str):
 @app.get(P + "/assets/{asset}/verification")
 def verification(request: Request, project: str, asset: str):
     with connect() as db:
-        row = db.execute("SELECT upload,verification,error FROM assets WHERE id=%s",
+        row = db.execute("SELECT upload,verification,error,error IS NOT NULL FROM assets WHERE id=%s",
                          (asset,)).fetchone()
         u = authorized(request, db, project, upload=row[0] if row else None)
         if isinstance(u, JSONResponse):
             return u
-        result = dict(assetId=asset, stage="verify", state=row[1], usable=row[1]=="succeeded")
-        if row[2]:
-            result["error"] = row[2]
-        return result
+        return verification_receipt(asset, *row[1:])
+
+
+def verification_receipt(asset, state, error, has_error):
+    result = dict(assetId=asset, stage="verify", state=state,
+                  usable=state == "succeeded" and not has_error)
+    if has_error:
+        result["error"] = error
+    return result

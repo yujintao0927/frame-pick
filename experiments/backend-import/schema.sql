@@ -21,3 +21,16 @@ CREATE TABLE assets(
     verification text NOT NULL DEFAULT 'pending', error jsonb,
     epoch int NOT NULL DEFAULT 0, deadline timestamptz
 );
+-- One selected source per project for this experiment.
+CREATE TABLE permission(
+    owner text, project text, asset text REFERENCES assets,
+    can_read boolean NOT NULL, can_render boolean NOT NULL, version int NOT NULL,
+    PRIMARY KEY(owner, project)
+);
+CREATE TABLE processing(
+    id text PRIMARY KEY, owner text NOT NULL, project text NOT NULL,
+    asset text NOT NULL REFERENCES assets, revision text NOT NULL,
+    duration_us bigint NOT NULL, epoch int NOT NULL DEFAULT 0,
+    state text NOT NULL DEFAULT 'queued', deadline timestamptz,
+    code text, result bytea, digest text
+);

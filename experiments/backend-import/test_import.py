@@ -23,11 +23,11 @@ U = P + "/uploads/u1"
 KEY = {"Idempotency-Key": "complete-1"}
 
 
-def check_contract(name, actual):
+def check_contract(name, actual, section="import"):
     path = os.getenv("FP_M1_CONTRACT")
     if not path:
         return
-    expected = json.loads(Path(path).read_text(encoding="utf8"))["import"][name]
+    expected = json.loads(Path(path).read_text(encoding="utf8"))[section][name]
 
     def compare(sample, value):
         assert sample.keys() == value.keys()
@@ -79,7 +79,7 @@ def client(database, monkeypatch):
     monkeypatch.setenv("FP_EXPERIMENT_DB", database)
     token = secrets.token_hex(24)
     with service.connect() as db:
-        db.execute("truncate uploads, parts, jobs, assets, sessions")
+        db.execute("truncate uploads, parts, jobs, assets, sessions, permission, processing")
         db.execute("insert into sessions values (%s,'alice'),(%s,'bob')",
                    (sha(token.encode()), sha(b'other')))
     with TestClient(service.app, headers={"Authorization": "Bearer " + token}) as c:
@@ -251,10 +251,13 @@ def test_verify_after_probe(client, tmp_path, cut):
     ready = client.get(job).json()
     assert ready["uploadState"] == "ready"
     url = P+"/assets/"+ready["assetId"]+"/verification"
-    assert client.get(url).json()["state"] == "pending"
+    pending = client.get(url).json()
+    assert pending["state"] == "pending"
+    check_contract("pending", pending, "verification")
     assert client.get(url, headers={"Authorization": "Bearer other"}).status_code == 404
     run_worker("--verify-next")
     result = client.get(url).json()
+    check_contract("failed" if cut else "succeeded", result, "verification")
     assert result["stage"] == "verify" and result["assetId"] == ready["assetId"]
     if cut:
         assert result["state"] == "failed" and not result["usable"]
@@ -263,3 +266,35 @@ def test_verify_after_probe(client, tmp_path, cut):
     else:
         assert result["state"] == "succeeded" and result["usable"]
     assert client.get(job).json() == ready
+
+
+def test_inconsistent_success(client, video):
+    job = submit(client, video)
+    run_worker()
+    asset = client.get(job).json()["assetId"]
+    with service.connect() as db:
+        db.execute("UPDATE assets SET verification='succeeded',error='{}'")
+    result = client.get(P+"/assets/"+asset+"/verification").json()
+    assert result["usable"] is False and "error" in result
+
+
+def test_verification_scenarios():
+    from processing import verified
+    path = os.getenv("FP_M1_CONTRACT")
+    if path:
+        fixtures = json.loads(Path(path).read_text(encoding="utf8"))
+        v = fixtures["verification"]
+        for case in v["scenarios"]:
+            asset = fixtures["import"][case["current"]]["assetId"]
+            current = None
+            actual = [verified(asset, current)]
+            for event in case["events"]:
+                if v[event]["assetId"] == asset:
+                    current = v[event]
+                actual.append(verified(asset, current))
+            assert actual == case["allowed"]
+    good = dict(assetId="a", stage="verify", state="succeeded", usable=True)
+    assert verified("a", good)
+    for change in (dict(assetId="b"), dict(stage="probe"), dict(usable=1),
+                   dict(error=None), dict(error={}), dict(state="failed")):
+        assert not verified("a", {**good, **change})
