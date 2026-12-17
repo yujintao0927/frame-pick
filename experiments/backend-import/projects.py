@@ -1,10 +1,12 @@
 """Single-owner E01 experiment. Routes installed only by the loopback launcher."""
+from contextlib import contextmanager
 import json
 import os
 import re
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from fastapi import Request, Response
@@ -241,6 +243,38 @@ def gate(db, job, epoch, previous=None, audit=None):
     return row, check_refs(db, row[3], audit)
 
 
+# Reviewed as one set at media-engine ee9d10c. Protocol 1 alone also permits
+# synthetic-1, which silently ignores source intervals.
+INTERVAL_FILES = {
+    "worker.py": "70937dfa881a9d87627cdc5cb467fe36ea4fd58e2829bb89e65889de4492c35d",
+    "run.py": "a54b1b4dcfe693d1021e24d616ce3f8dc2deb58874799e5c8bb602fe3d9a700d",
+    "streaming.py": "acce22d61d63600e194dfdca5a30238176af516917397e6895cf3e34c6f71694",
+    "timeline.py": "8bc749d9a33c80ccbf8d692c3726d4a49d921000076dd796f647efbf9746521b",
+}
+
+
+@contextmanager
+def select_worker(command, needs_intervals):
+    if not needs_intervals:
+        yield command
+        return
+    if (len(command) != 3 or command[1] != "-B" or Path(command[2]).name != "worker.py"
+            or not Path(command[0]).is_absolute() or not Path(command[0]).is_file()):
+        raise Refused("UNSUPPORTED_ENGINE")
+    root = Path(command[2]).parent
+    with TemporaryDirectory() as folder:
+        # Execute exactly the checked bytes, even if the adjacent checkout changes.
+        for name, expected in INTERVAL_FILES.items():
+            try:
+                content = (root / name).read_bytes().replace(b"\r\n", b"\n")
+            except OSError as exc:
+                raise Refused("UNSUPPORTED_ENGINE") from exc
+            if digest(content) != expected:
+                raise Refused("UNSUPPORTED_ENGINE")
+            (Path(folder) / name).write_bytes(content)
+        yield [command[0], "-B", str(Path(folder) / "worker.py")]
+
+
 def run_export(command, evidence_dir=None):
     with connect() as db:
         ticket = db.execute("""
@@ -278,9 +312,13 @@ def run_export(command, evidence_dir=None):
                 gate(db, job, epoch, saved)
                 db.execute("UPDATE exports SET seq=seq+1,stage='verify' WHERE id=%s", (job,))
 
-        output, checksum, rendered, report = render_verified(
-            job, command, epoch, rev, plan, entries, duration, recheck, cap=10000000)
-        if rev == "r2" and rendered.get("engineVersion") != "synthetic-2":
+        needs_intervals = rev == "r2" or any(
+            item["inUs"] != 0 or item["outUs"] != ref["durationUs"]
+            for (item, _), ref in zip(entries, ordered))
+        with select_worker(command, needs_intervals) as selected:
+            output, checksum, rendered, report = render_verified(
+                job, selected, epoch, rev, plan, entries, duration, recheck, cap=10000000)
+        if needs_intervals and rendered.get("engineVersion") != "synthetic-2":
             raise Refused("UNSUPPORTED_ENGINE")
         with connect() as db:
             current = []

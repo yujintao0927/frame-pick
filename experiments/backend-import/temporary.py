@@ -12,7 +12,7 @@ HERE = Path(__file__).parent
 
 
 @contextmanager
-def database():
+def database(runtime=None):
     password = secrets.token_hex(24)
     env = dict(os.environ, POSTGRES_PASSWORD=password)
     container = subprocess.check_output([
@@ -21,6 +21,8 @@ def database():
         "postgres:16-alpine"
     ], env=env, text=True).strip()
     try:
+        if runtime is not None:
+            (runtime / "container-id").write_text(container, encoding="ascii")
         port = subprocess.check_output(["docker", "port", container, "5432/tcp"],
                                        text=True).strip().split(":")[-1]
         dsn = f"postgresql://postgres:{password}@127.0.0.1:{port}/postgres"

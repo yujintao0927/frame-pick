@@ -104,7 +104,7 @@ def main():
     with ExitStack() as stack:
         stack.callback(shutil.rmtree, runtime)
         app.state.manifest = setup_sources(runtime, media)
-        os.environ["FP_EXPERIMENT_DB"] = stack.enter_context(database())
+        os.environ["FP_EXPERIMENT_DB"] = stack.enter_context(database(runtime))
         with connect() as db:
             db.execute("INSERT INTO sessions VALUES (%s,'alice')", (digest(token.encode()),))
             db.execute((HERE / "e01.sql").read_text(encoding="utf8"))

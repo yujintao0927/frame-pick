@@ -107,24 +107,28 @@ def test_reject_before_render(prepared, monkeypatch):
         assert db.execute("SELECT state,result FROM exports").fetchone() == ("failed",None)
 
 
+def load_media():
+    folder = Path(os.environ["FP_E01_SOURCES"])
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+    with connect() as db:
+        for key in "ajgdhi":
+            item = manifest["sources"][key]
+            data = (folder / (key+".mov")).read_bytes()
+            checksum = digest(data)
+            assert item["assetId"] == key and checksum == item["digestRef"]
+            db.execute("UPDATE uploads SET original=%s,size=%s,digest=%s WHERE id=%s",
+                       (data,len(data),checksum,key))
+            db.execute("UPDATE sources SET expected=%s WHERE source=%s", (checksum,key))
+        refs, _ = projects.sources(db, list("ajgdhi"))
+        db.execute("UPDATE revisions SET refs=%s", (Jsonb(refs),))
+        db.execute("UPDATE exports SET refs=%s", (Jsonb(refs),))
+
+
 if os.getenv("FP_E01_SOURCES") and os.getenv("FP_MEDIA_WORKER"):
     @pytest.mark.parametrize("fault", ["revoke", "failed", "late"])
     def test_real_interleaving(prepared, monkeypatch, fault):
         """Inject after the real JSONL verify has completed, before registration."""
-        folder = Path(os.environ["FP_E01_SOURCES"])
-        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
-        with connect() as db:
-            for key in "ajgdhi":
-                item = manifest["sources"][key]
-                data = (folder / (key+".mov")).read_bytes()
-                checksum = digest(data)
-                assert item["assetId"] == key and checksum == item["digestRef"]
-                db.execute("UPDATE uploads SET original=%s,size=%s,digest=%s WHERE id=%s",
-                           (data,len(data),checksum,key))
-                db.execute("UPDATE sources SET expected=%s WHERE source=%s", (checksum,key))
-            refs, _ = projects.sources(db, list("ajgdhi"))
-            db.execute("UPDATE revisions SET refs=%s", (Jsonb(refs),))
-            db.execute("UPDATE exports SET refs=%s", (Jsonb(refs),))
+        load_media()
         original = projects.render_verified
         observed = []
 
@@ -263,3 +267,60 @@ def test_concurrent_registration(prepared, monkeypatch):
     with connect() as db:
         assert db.execute("SELECT state,epoch,result FROM exports").fetchall() == [
             ("succeeded",1,b"result")]
+
+
+def select_cut():
+    with connect() as db:
+        snapshot, refs = db.execute("SELECT snapshot,refs FROM revisions WHERE id='r1'").fetchone()
+        snapshot["revision"] = "r2"
+        snapshot["clips"][0]["inUs"] = 1000000
+        for clip in snapshot["clips"][1:]:
+            clip["startUs"] -= 1000000
+        db.execute("INSERT INTO revisions(id,snapshot,refs) VALUES ('r2',%s,%s)",
+                   (Jsonb(snapshot),Jsonb(refs)))
+        db.execute("UPDATE exports SET revision='r2',snapshot=%s", (Jsonb(snapshot),))
+
+
+def reject_before_send(monkeypatch, script):
+    select_cut()
+    monkeypatch.setattr(projects, "render_verified",
+                        lambda *a, **k: pytest.fail("sent a cut to an unconfirmed worker"))
+    projects.run_export([sys.executable, "-B", str(script)])
+    with connect() as db:
+        assert db.execute("SELECT state,code,result FROM exports").fetchone() == (
+            "failed", "UNSUPPORTED_ENGINE", None)
+
+
+def test_unknown_worker(prepared, monkeypatch, tmp_path):
+    script = tmp_path / "worker.py"
+    script.write_text("# unconfirmed engine", encoding="utf8")
+    reject_before_send(monkeypatch, script)
+
+
+if os.getenv("FP_LEGACY_WORKER"):
+    def test_legacy_worker(prepared, monkeypatch):
+        script = Path(os.environ["FP_LEGACY_WORKER"])
+        assert digest(script.read_bytes().replace(b"\r\n",b"\n")) == (
+            "c60f5876e7c1c081611d2f9265a72e3d23ac085f531fca7db600b67c08f29fc3")
+        reject_before_send(monkeypatch, script)
+
+
+if os.getenv("FP_MEDIA_WORKER"):
+    def test_changed_dependency(prepared, monkeypatch, tmp_path):
+        root = Path(os.environ["FP_MEDIA_WORKER"]).parent
+        for name in ("worker.py","streaming.py","run.py","timeline.py"):
+            (tmp_path / name).write_bytes((root / name).read_bytes())
+        (tmp_path / "timeline.py").write_text("# changed", encoding="utf8")
+        reject_before_send(monkeypatch, tmp_path / "worker.py")
+
+
+if os.getenv("FP_LEGACY_WORKER") and os.getenv("FP_E01_SOURCES"):
+    def test_legacy_whole_clips(prepared):
+        load_media()
+        projects.run_export([os.getenv("FP_MEDIA_PYTHON",sys.executable), "-B",
+                             os.environ["FP_LEGACY_WORKER"]])
+        with connect() as db:
+            state, evidence = db.execute("SELECT state,evidence FROM exports").fetchone()
+            assert state == "succeeded"
+            assert evidence["renderResult"]["engineVersion"] == "synthetic-1"
+            assert evidence["verifyResult"]["frames"] == 300
