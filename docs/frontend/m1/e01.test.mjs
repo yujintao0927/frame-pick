@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {intentFor, restoreIntent, resolveJob, verifiedBlob} from './recovery.ts'
 import {api, identify, transfer, sha256, cut, acceptArtifact, validateProject, newer, checkMedia} from './e01.ts'
+import {selectFiles,refresh} from './importer.ts'
+import {canProcess} from './upload.ts'
 
 test('损坏的缓存不恢复任务，也不阻塞用户手动导出',()=>{
   for(const raw of ['{','null','[]',JSON.stringify({...intentFor('r2'),jobId:'   '})]){
@@ -22,6 +24,72 @@ test('编辑拒绝保留 409、冲突类型和服务端当前版本',async t=>{
 const file = new File(['abcdef'], 'renamed.mov')
 const digest = await sha256(file)
 const sources = {a:{digestRef:digest, ref:'a.mov',text:'示例'}}
+const root='/api/v1/projects/synthetic-E01'
+const ready={uploadId:'u1',state:'ready',jobId:'j1',assetId:'A'}
+const listing={items:[{...ready,sourceId:'a',sha256:digest}]}
+const probe={...ready,state:'succeeded',stage:'probe',uploadState:'ready',seq:4}
+const verify={assetId:'A',stage:'verify',state:'succeeded',usable:true}
+const choose=(files=[file])=>selectFiles(files,sources,()=>assert.fail('不应上传分块'),false)
+
+test('E01 完整会话复用，重复选择不写块，重新同步仍须通过独立验证',async t=>{
+  const calls=[]
+  let verification=verify
+  t.mock.method(globalThis,'fetch',async(path,init)=>{
+    const key=(init.method??'GET')+' '+path.slice(root.length)
+    calls.push(key)
+    const body={
+      'POST /uploads':ready,'GET /uploads/u1':ready,'GET /uploads':listing,
+      'GET /jobs/j1':probe,'GET /assets/A/verification':verification
+    }[key]
+    assert.ok(body,key)
+    return Response.json(body)
+  })
+  await assert.rejects(choose([file,new File([file],'other.mov')]),/不同的 E01/)
+  assert.deepEqual(calls,[])
+  await choose()
+  await choose()
+  assert.deepEqual(calls,['POST /uploads','GET /uploads/u1','POST /uploads','GET /uploads/u1'])
+  const sync=async()=> (await refresh(sources,()=>{})).a
+  const {checked}=await sync()
+  assert.ok(canProcess(checked.view,checked.verification))
+  verification={...verify,state:'failed',usable:false}
+  const failed=await sync()
+  assert.equal(canProcess(failed.checked.view,failed.checked.verification),false)
+  verification={...verify,assetId:'B'}
+  await assert.rejects(sync(),/验证回执素材不符/)
+})
+
+test('复用或恢复时权限被拒绝，停止当前请求链且不发布可用素材',async t=>{
+  for(const [stop,status,code] of [['/uploads',401,'LOGIN_REQUIRED'],['/uploads/u1',404,'NOT_FOUND'],
+    ['/assets/A/verification',403,'FORBIDDEN']]){
+    const calls=[]
+    const mock=t.mock.method(globalThis,'fetch',async(path,init)=>{
+      const route=path.slice(root.length)
+      calls.push(route)
+      if(route===stop)return Response.json({code},{status})
+      if(route==='/uploads')return Response.json(init.method==='POST'?ready:listing)
+      assert.equal(route,'/jobs/j1')
+      return Response.json(probe)
+    })
+    const operation=status===403?refresh(sources,()=>assert.fail('不应发布验证结果')):choose()
+    await assert.rejects(operation,{status,code})
+    assert.equal(calls.at(-1),stop)
+    mock.mock.restore()
+  }
+})
+
+// Characterize the draft-only gap at 9da4ac4. This is not a supported response in E01.
+test('草案对照：仅 ready 和 assetId 时，选择流程错误地请求缺失的会话号',async t=>{
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async(path,init)=>{
+    calls.push([init.method??'GET',path])
+    if(path===root+'/uploads'&&init.method==='POST')return Response.json({state:'ready',assetId:'A'})
+    return Response.json({code:'NOT_FOUND'},{status:404})
+  })
+  await assert.rejects(choose(),{status:404,code:'NOT_FOUND'})
+  assert.deepEqual(calls,[['POST',root+'/uploads'],['GET',root+'/uploads/undefined']])
+})
+
 test('只按本地合成清单的唯一摘要识别，拒绝同名异体与歧义',async()=>{
   assert.equal(await identify(file,sources),'a')
   await assert.rejects(identify(new File(['xyz'],'a.mov'),sources))

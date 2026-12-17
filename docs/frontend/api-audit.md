@@ -71,6 +71,30 @@
 2. 字幕试渲染。若继续离线复核，无需新 HTTP。若开放在线复核，应明确只读样片与正式成片的用途、目标字幕版、底片版本及来源、计划、配置、任务、摘要和可见范围。r2/r4 即使字节相同也不可互换身份。预览清单、试看片和正式导出要能分别判断是否已有字幕，避免双层显示。
 3. 正式导出。明确授权范围、可选字幕策略、渲染配置、绑定的版本与依赖。失败时保留上一份已验成片，验收完成后才允许下载。草案的 401/403/404/409/410/413/422/429/503 需要逐类处理，只有明确可重试时才按 Retry-After 重试。结果未知先查原任务或按服务约定同键核对。
 
+### 第 3 项补查 · 已就绪素材能否省略 uploadId
+
+**当前 E01 复用仍返回原 uploadId。** 2026-12-17 按前端 `9da4ac4` 和后端 `2e8173a` 核对。后端 `serve.py:36–54` 命中同一 sourceId 时调用 `service.py:57–69` 的 snapshot，先检查会话归属，再返回 uploadId、state、partSize、parts、jobId，ready 时追加 assetId。草案 `docs/backend/api.md:30` 允许直接返回 ready、assetId，未明确要求省略 uploadId。两次全新隔离库均未收到省略编号的响应。
+
+| 对照 | 观察与边界 |
+|---|---|
+| 实连 · 合成 a.mov | Node 直接调用页面使用的 [selectFiles 和 refresh](m1/importer.ts)，通过回环 HTTP 访问隔离后端。首次 201 open，首块暂停后重选 200 open，原会话已收 1 块。补齐后两次重选均为 200 ready，uploadId、jobId、assetId 一致。每次选择只 POST 会话并 GET 原详情。再同步时 GET 列表、任务和独立验证。全程 4 次 PUT、1 次 complete。只读数据库统计 uploads/parts/jobs/assets/exports 为 1/4/1/1/0。 |
+| 实连 · 缺少认证 | 去掉认证后重选和列表恢复均返回 401 LOGIN_REQUIRED，无素材或上传编号。恢复认证后同一素材重新通过验证。未做跨用户授权实验。 |
+| 离线 · 异常与恢复 | [e01.test.mjs](m1/e01.test.mjs) 覆盖同批同内容异名文件在发请求前拒绝、连续重选、同步后验证失败或串素材，以及创建 401、详情 404、验证 403。403、404 为注入响应。 |
+| 离线 · 草案最简形态 | 只注入 `{"state":"ready","assetId":"A"}`，`importer.ts:13–15` 无条件取 opened.uploadId，`e01.ts:111` 编码后请求 `GET P/uploads/undefined`，测试替身返回 404。该用例记录当前缺口，通过表示成功复现。底层 `upload.ts:24–36` 能表示此状态，但选择流程在进入独立验证前已失败。 |
+
+**待两端确认。** 若将来采用无编号复用，需明确当前项目的列表如何恢复 sourceId、摘要、assetId 与授权关系。选择时应跳过会话详情、分块和 complete，仍按同一素材重新验证，拒绝无效编号、无权或验证失败。届时把草案对照改为成功复用且不请求缺失的会话号 的断言。当前保留原型与服务契约。
+
+**复跑。** 按 [E01.md](m1/E01.md) 用全新临时目录和空闲回环端口启动后端。无需 Vite，下面的 `$run` 与端口必须对应本次隔离服务。脚本仅在本机读取该目录的临时认证，勿复制整个运行目录。完成后按原说明停止服务。
+
+```powershell
+npm --prefix docs/frontend/m1 test
+node --experimental-strip-types docs/frontend/m1/reuse-live.mjs $run 18763
+if ($LASTEXITCODE) { throw 'reuse' }
+$id = (Get-Content -LiteralPath "$run/container-id" -Raw).Trim()
+if ($id -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid E01 container' }
+docker exec $id psql -X -q -v ON_ERROR_STOP=1 -U postgres --csv -c 'BEGIN READ ONLY; SELECT (SELECT count(*) FROM uploads) AS uploads,(SELECT count(*) FROM parts) AS parts,(SELECT count(*) FROM jobs) AS jobs,(SELECT count(*) FROM assets) AS assets,(SELECT count(*) FROM exports) AS exports; COMMIT;'
+```
+
 ## 3. 两轮日志怎样复核
 
 2026-12-17 本机临时证据目录为 `%TEMP%\fp-front-967-1217-w-out`（W，取消加单页历史）与 `%TEMP%\fp-front-967-1217-x-out`（X，恢复加双页历史）。两个目录独立，临时数据库均已清理。以下计数取自停服前额外留存的 `full-requests.jsonl`，包含自动验收发出的请求。`requests.jsonl` 在历史测试前已复制，不能靠它核对后续字幕冲突。
