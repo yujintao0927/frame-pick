@@ -31,7 +31,7 @@ def prepare(rows, head, key, case_id, choice):
                 bindings=deepcopy(head["bindings"]), answer=answer)
 
 
-def preview(rows, current, proposal):
+def check_context(current, proposal):
     if proposal["projectId"] != current["projectId"]:
         raise ValueError("wrongProject")
     if proposal["baseRevision"] != current["revision"]:
@@ -44,6 +44,10 @@ def preview(rows, current, proposal):
     if bindings != current["bindings"]:
         raise ValueError("staleBinding")
 
+
+def preview(rows, current, proposal):
+    check_context(current, proposal)
+    bindings = proposal["bindings"]
     answer = proposal["answer"]
     state = manual.build_state(rows, proposal["inputId"])
     result = manual.apply(state, [answer])
