@@ -35,6 +35,8 @@ python -B -m unittest discover -s $exp -p test_semantics.py -v
 
 ## FP02/03 · 重录与排序的局部人工复核
 
+编辑器对接前可运行 `python -B experiments/ai-director/editor_probe.py`，查看 E03 选一遍或暂缓、E02 换序及两种过期拒绝。[字段映射与限制](../../docs/ai-director/manual.md#编辑器对接前的只读示例)说明哪些标识仅为模拟。示例只输出候选，不播放、不写工程。
+
 [manual.py](manual.py) 接续 44b3e2d，保持 B1、guarded、polarity、sequence、semantics、review、replay 冻结不变。在冻结语义计划上为重录双选、重录待核和排序不确定对生成可回查原话的局部复核项，支持保留两句、选一遍、调整先后、暂不处理、过期拒绝及组外顺序不变。只读公开输入或自造合成数据，不接服务或模型，不读评测标签、私有或封存数据。[实验说明](../../docs/ai-director/manual.md) 列出全部复核规则、动作与自造对照指标。
 
 ```powershell

@@ -74,6 +74,32 @@ python -B -m unittest discover -s $exp -p test_manual.py -v
 - 公开输入与自造对照的所有引用都由 `review.resolve_ref` 查回原文；公开 E03 的引用也可用 `review.py --lookup` 查回。
 - 表中指标只统计自造文本。公开原序另由单元测试验证。变序样本含同一文本的重复测量，不能据此推断评测集准确率。
 
+## 编辑器对接前的只读示例
+
+在仓库根目录运行以下两条命令。只需本分支、Python 3.10+ 和公开合成输入。脚本复用 `manual.build_state`、`alternatives`、`apply` 和 `review.resolve_ref`。输出中的 `proposal` 是本组内存示例，`answer` 沿用原有八字段。外层绑定由示例保存，不能作为客户端提交的可信凭据。
+
+```powershell
+python -B experiments/ai-director/editor_probe.py
+python -B -m unittest discover -s experiments/ai-director -p test_editor_probe.py -v
+```
+
+| 核对对象 | 现有字段与本例做法 | 实际接入还缺什么 |
+|---|---|---|
+| 原话 | 用 `inputId + inputDigest + segmentId + segmentDigest` 回查整句。按 `method`、`groupDigest` 和完整引用校验回答。暂缓时从复核项取引用，不能靠空的 `keepRefs` 定位 | 输入行摘要不代表素材字节摘要。缺可信的来源、授权、素材和源区间映射 |
+| 工程 | 前端 `9da4ac4:docs/frontend/m1/e01.ts` 的 Project 有 `projectId/revision/clips`。本例把提出时的 revision 存为 `baseRevision`，与模拟的当前 head 比较 | manual 无工程号和版本。实际需要权威 head、锁和事务内复核。历史页展示的版本不能证明当前 head |
+| 片段 | 前端 E01 校验固定工程、六段和 `clip.id === clip.assetId`。架构 `211ff12:docs/architecture/contract.md` 区分素材和实例。示例显式列出不同的 `assetId` 和 `clipId`，后者对应 `clips[].id` | manual 无片段实例及 `inUs/outUs/startUs`。待核源未上轨时没有可用实例，选中后仍需服务端分配。剪辑后即使 ID 保留也要重新核验版本 |
+| 转录 | 前端同版 `m1/captions.ts` 与架构同版 `docs/architecture/captions.md` 用 `clipId` 区分实例，用 `transcriptRef` 和有序 `wordIds` 回查词。本例只模拟转录版本 | 缺可信转录绑定、词 ID、词时与置信度。不得从文字、字母或 E01 模拟字幕推算回听时间 |
+
+三次回放各自从原计划开始。所有工程、素材、实例和转录标识均为虚构，未构造可导入 E01 页的快照。
+
+1. E03 的 `review:a+b` 回查出“我一共投了十份。”和“我一共投了十五份。”。演示选择第一句，a 从待核转入候选，b 转入丢弃。原序为空，`afterRef=null`。没有已知实例，`clipOrder=null`。选择只演示动作，不判定实际投递数。
+2. E03 暂缓时保持原待核组，`pending=["review:a+b"]`。不产生候选片段。
+3. E02 将 `order:a+d` 换序，原 a、b、d 变为 d、b、a，对应 clip-91、clip-25、clip-17。b 仍居中，c 仍丢弃，`order:b+d` 继续待核。只查看整句和候选实例顺序，未计算时间轴。
+
+两次反例复用第三次的回答，保持输入摘要、原话和实例不变。模拟剪辑后 head 从 rev-8 变为 rev-9，返回 `staleRevision`。另从 rev-8 单独替换 d 的转录 mock-43 为 mock-44，返回 `staleTranscript`。两者均在调用 `manual.apply` 前拒绝。测试还覆盖串工程、同源换实例、换素材和暂缓时转录变化。外层检查只在此示例生效，单独调用 manual 无法发现工程变化。
+
+输出恒为 `simulated=true, reviewOnly=true, written=false`。`replayed` 只表示本轮文本复核结束。缺少可执行命令、写入回执和新版本，未调用编辑、预览或播放服务，也未验证真实并发保存。
+
 ## 局限与下一步
 
 - 仅基于文本线索和冻结基线，不判断口播质量、语气真伪、画面证据或哪遍重录更好；事实真伪仍需人听人看并核对原话。
