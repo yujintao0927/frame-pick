@@ -19,6 +19,42 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## FP02/03 · 模拟编辑者的选择回放
+
+[replay.py](replay.py) 从公开输入和本组的 shuffle-inputs.jsonl 重算待核组。默认使用 3b9d8f5 的 guarded，也可指定 `--method B1`。两份脚本均校验 SHA-256。所有回答都标为 `simulated: true`，每次从冻结方案独立回放，不记录用户偏好，不生成工程。
+
+从仓库根目录运行。PowerShell 示例选取第二个模拟回答，只演示数据流。
+
+```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$entry = 'experiments/ai-director/replay.py'
+python -B $entry E03
+if ($LASTEXITCODE -ne 3) { throw '未确认时应保持待核' }
+$demo = python -B $entry E03 --demo | ConvertFrom-Json
+$demo.examples | ForEach-Object { $_.after | ConvertTo-Json -Compress -Depth 5 }
+$answer = $demo.examples[1].answer
+ConvertTo-Json -InputObject @($answer) -Depth 10 -Compress | python -B $entry E03 --stdin
+if ($LASTEXITCODE -ne 0) { throw '回放失败' }
+ConvertTo-Json -InputObject @($answer,$answer) -Depth 10 -Compress | python -B $entry E03 --stdin
+if ($LASTEXITCODE -ne 2) { throw '重复回答应被拒绝' }
+python -B $entry supplement --method B1 --demo
+python -B $entry supplement --demo
+python -B -m unittest discover -s experiments/ai-director -p test_replay.py -v
+```
+
+| 输入 | 模拟回答 | 可核对的局部变化 |
+|---|---|---|
+| E03 | 只选 a 或只选 b | 在“我一共投了十份。”与“我一共投了十五份。”中保留指定句，另一句转入 drop，仍可按 sources 找回 |
+| E03 | 两句都留 | 顺序 a、b。只记录编辑选择，两句话仍有事实分歧 |
+| E03 | 暂缓或无回答 | 两句仍在同一待核组，changes 为空 |
+| supplement | 恢复或暂缓 | B1 误删“补充第一步，填错后别点重新来。”，没有待核组。guarded 暂停 note，明确选留且指定 step 为前段后才恢复为 step、note |
+
+`--demo` 返回各自独立的 examples，退出 0。只将所需的 answer 对象组成 JSON 数组交给 `--stdin`。不传回答或传空数组都不改变方案。查看 before、after、changes 和 sources 中的原话引用。仍有任何组未决时返回 needsReview 和退出码 3，全部处理后返回 replayed 和退出码 0。该状态不表示事实已查证或获准发布。
+
+- 每个 groupDigest 绑定方案名、完整原决定和该组全部有序原话引用。引用沿用 review.py 的输入行摘要、片段 ID 和原文摘要。改变要求、段序、原文或方案后须重新核对。摘要用于检测错绑和过期，无法认证回答者身份。
+- select 仅限多段组中明确选一，keepAll 按原组顺序完整保留，两者都要求 confirmed 为布尔真。已有保留段时必须用 afterRef 指定其中一段，演示用末段，空轨时填 null。defer 要求 confirmed 为假、keepRefs 为空且 afterRef 为 null。
+- 只在指定位置插入已确认的段。其余保留段、原有删除项和未处理组各自保持相对顺序。重复键、同组多答、错组、过期、含糊的插入顺序或无效字段一律整批拒绝，退出 2，标准输出为空。多组不能共用插入位置。独立进程之间没有写入或去重状态。
+
 ## FP02 · 乱序实验
 
 运行 `python experiments/ai-director/shuffle.py`。可选 `--out experiments/ai-director/runs/shuffle.json` 保存逐次输入顺序、基线决定、离线候选和待核原因，要求文件尚不存在。[复跑与结果](../../docs/ai-director/shuffle.md) 分列导入 ID、到达顺序、逻辑 ID 与转录顺序。此实验不改变 B1 和 E01 服务。
