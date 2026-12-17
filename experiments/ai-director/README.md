@@ -19,6 +19,19 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## FP02/03 · 同一陈述的正反冲突
+
+[polarity.py](polarity.py) 是独立离线候选。只将 guarded 中疑似正反冲突的片段及关联重录放入待核，不调整组外片段的相对顺序。[实验说明](../../docs/ai-director/polarity.md) 分列漏拦、误拦、待核与顺序变化。
+
+```powershell
+python -B experiments/ai-director/polarity.py --inputs eval/inputs.jsonl
+$r = python -B experiments/ai-director/polarity_probe.py | ConvertFrom-Json
+$r.pairs.counts, $r.pairs.orderVs, $r.public | ConvertTo-Json -Depth 6
+python -B -m unittest discover -s experiments/ai-director -p test_polarity.py -v
+```
+
+评测调用第一个命令，将 --inputs 换成评测进程准备的纯输入文件。标准输出是 UTF-8 JSONL，每行只有 id、order、drop、review。也可在本目录导入 `polarity.decide(segments, brief)`，传入按输入顺序建立的片段 ID 到原文的字典和要求字符串，返回 order、drop、review。只有 CLI 核对冻结脚本的文件摘要。第二个命令仅复跑本组自造样例和公开输入，不用于独立评测。
+
 ## FP02/03 · 模拟编辑者的选择回放
 
 [replay.py](replay.py) 从公开输入和本组的 shuffle-inputs.jsonl 重算待核组。默认使用 3b9d8f5 的 guarded，也可指定 `--method B1`。两份脚本均校验 SHA-256。所有回答都标为 `simulated: true`，每次从冻结方案独立回放，不记录用户偏好，不生成工程。
