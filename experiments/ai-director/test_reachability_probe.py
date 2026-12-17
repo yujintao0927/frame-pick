@@ -3,8 +3,98 @@ import unittest
 from copy import deepcopy
 
 import manual
-from manual_probe import encode_row
+from manual_probe import CASES, encode_row
 import reachability_probe as probe
+from session_probe import Session
+
+
+INVENTORY = encode_row("inventory", "核对清单。", [
+    ("open", "第一步，核对纸张。"), ("pa", "纸张共十份。"), ("pb", "纸张共九份。"),
+    ("next", "第二步，清点人员。"), ("na", "到场共三人。"), ("nb", "到场共五人。")])
+
+
+def inventory_session(row=INVENTORY):
+    head = dict(projectId="demo-list", revision="v1", bindings={
+        key: dict(assetId=f"asset-{i}", clipId=f"clip-{i}" if key not in ("pa", "pb", "na", "nb")
+                  else None, transcriptRef=f"mock-{i}") for i, key in enumerate(row[0])})
+    return Session({"inventory": row}, head, "inventory"), head
+
+
+class ExplicitPosition(unittest.TestCase):
+    paper, people = "review:pa+pb", "review:na+nb"
+
+    def test_both_arrival_orders_and_same_anchor_conflict(self):
+        for first, second in ((self.paper, self.people), (self.people, self.paper)):
+            s, _ = inventory_session()
+            positions = {r["segmentId"]: r for r in s.anchors()}
+            self.assertEqual(list(positions), ["open", "next"])
+            anchors = {self.paper: positions["open"], self.people: positions["next"]}
+            prior = s.finish(s.start(s.action(first, "keepAll", after_ref=anchors[first])))
+            self.assertEqual(prior["pending"], [second])
+            with self.assertRaisesRegex(ValueError, "ambiguousInsertionOrder"):
+                s.start(s.action(second, "keepAll", after_ref=anchors[first]))
+            self.assertEqual(s.snapshot(), prior)
+            done = s.finish(s.start(s.action(second, "keepAll", after_ref=anchors[second])))
+            self.assertEqual(done["after"], dict(order=["open", "pa", "pb", "next", "na", "nb"],
+                                                 drop=[], review=[]))
+            self.assertEqual(done["pending"], [])
+            self.assertEqual(s.anchors(), list(positions.values()))
+
+    def test_no_implicit_placement_or_untrusted_reference(self):
+        s, _ = inventory_session()
+        initial = s.snapshot()
+        ref = s.anchors()[0]
+        for bad in (None, dict(ref, segmentDigest="stale"), dict(ref, segmentId="pa")):
+            with self.assertRaisesRegex(ValueError, "invalidAnchor"):
+                s.action(self.paper, "keepAll", after_ref=bad)
+        with self.assertRaisesRegex(ValueError, "invalidAnchor"):
+            s.action(self.paper, "select", "pa")
+        with self.assertRaisesRegex(ValueError, "invalidAnchor"):
+            s.action(self.paper, "defer", after_ref=ref)
+        self.assertEqual(s.finish(s.start(s.action(self.paper, "defer"))), initial)
+
+    def test_change_anchor_withdraw_and_late_result(self):
+        s, _ = inventory_session()
+        first, last = s.anchors()
+        token = s.action(self.paper, "select", "pb", after_ref=first)
+        first.clear()
+        saved = s.finish(s.start(token))
+        self.assertEqual(saved["after"]["order"], ["open", "pb", "next"])
+        late = s.start(s.action(self.paper, "keepAll", after_ref=s.anchors()[0]))
+        moved = s.finish(s.start(s.action(self.paper, "select", "pb", after_ref=last)))
+        self.assertEqual(moved["after"]["order"], ["open", "next", "pb"])
+        self.assertEqual(moved["after"]["drop"], ["pa"])
+        with self.assertRaisesRegex(ValueError, "staleResult"):
+            s.finish(late)
+        self.assertEqual(s.snapshot(), moved)
+        late = s.start(s.action(self.paper, "keepAll", after_ref=last))
+        restored = s.finish(s.start(s.action(self.paper, "withdraw")))
+        with self.assertRaisesRegex(ValueError, "staleResult"):
+            s.finish(late)
+        self.assertEqual(restored, inventory_session()[0].snapshot())
+
+    def test_removed_anchor_and_rebound_instance(self):
+        retake = next(c for c in CASES if c["name"] == "retake-both-confirm")
+        row = encode_row("inventory", retake["brief"], retake["segments"] +
+                         [("pa", "纸张共十份。"), ("pb", "纸张共九份。")])
+        s, _ = inventory_session(row)
+        ta = s.anchors()[0]
+        prior = s.finish(s.start(s.action(self.paper, "keepAll", after_ref=ta)))
+        with self.assertRaisesRegex(ValueError, "anchorMissing"):
+            s.start(s.action("retake:ta+tb", "select", "tb"))
+        self.assertEqual(s.snapshot(), prior)
+        s.finish(s.start(s.action(self.paper, "withdraw")))
+        s.finish(s.start(s.action("retake:ta+tb", "select", "tb")))
+        self.assertNotIn(ta, s.anchors())
+        with self.assertRaisesRegex(ValueError, "invalidAnchor"):
+            s.action(self.paper, "keepAll", after_ref=ta)
+        s, head = inventory_session()
+        initial = s.snapshot()
+        ticket = s.start(s.action(self.paper, "keepAll", after_ref=s.anchors()[0]))
+        head["bindings"]["open"]["clipId"] = "copy"
+        with self.assertRaisesRegex(ValueError, "staleBinding"):
+            s.finish(ticket)
+        self.assertEqual(s.snapshot(), initial)
 
 
 class Reachability(unittest.TestCase):
@@ -27,10 +117,7 @@ class Reachability(unittest.TestCase):
                 self.assertEqual(bool(result["pending"]), target["reach"] == "previewOnly")
 
     def test_independent_review_groups_need_distinct_insertion_points(self):
-        row = encode_row("inventory", "核对清单。", [
-            ("open", "第一步，核对纸张。"), ("pa", "纸张共十份。"), ("pb", "纸张共九份。"),
-            ("next", "第二步，清点人员。"), ("na", "到场共三人。"), ("nb", "到场共五人。")])
-        state = manual.build_state({"inventory": row}, "inventory")
+        state = manual.build_state({"inventory": INVENTORY}, "inventory")
         paper, people = [next(a for a in manual.alternatives(state, c)
                               if a["choice"] == "keepAll") for c in state["cases"]]
         for batch in ([paper, people], [people, paper]):

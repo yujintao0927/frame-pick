@@ -162,7 +162,21 @@ python -B -m unittest discover -s experiments/ai-director -p test_reachability_p
 
 **离线补救**只记录明确的人工作用范围。三句示例用完整原话引用提出“折好、放入、润湿”的 `suggestedOrder`，重复、缺失、过期或组外引用会被拒绝。瓶盖示例把编辑指定的第二遍记为 `preferredRef`，两句原话都留给人工比对。两种提案的 `current` 均与空回答回放一致，保留全部待核项。它们没有写入能力，也不代表原入口已能完成目标。
 
-**插入位置另做对照。** 专项测试另造纸张和人数两组数量冲突。两个 keepAll 默认都接在末段 next 后，两种到达顺序均报 `ambiguousInsertionOrder`，原两组仍待核。人工明确指定纸张接在 open 后、人数接在 next 后，两种到达顺序均可完成，全句保留。现有 `manual.apply` 接受不同的有效 `afterRef`，而 `alternatives` 和当前会话仅提供默认末段位置。若没有两个可用位置，不能靠到达顺序替编辑决定。
+### 显式选择插入位置
+
+上方专项命令同时运行 `ExplicitPosition`。自造清单中，纸张和人数分别有两句数量冲突。原计划只入选 open、next。`18a5d86` 的会话沿用 `manual.alternatives` 提供的末段位置，两个 keepAll 都接在 next 后，两种到达顺序均报 `ambiguousInsertionOrder`。整批入口原本就能接受不同的 `afterRef`。
+
+现在仅离线会话增加 `s.anchors()` 和关键字参数 `after_ref`。前者按当前预览顺序列出仍保留的原计划整句引用副本，不包含刚插入的句子。确认待核组且原 order 非空时必须显式选择，缺失或引用不符均报 `invalidAnchor`。空 order、暂缓、撤回及已入选对的操作不接受非空位置。原有 `manual` 示例及默认候选不变。
+
+```python
+# 对应 test_reachability_probe.py 中的自造清单和两次明确选择
+s, _ = inventory_session()
+positions = {ref["segmentId"]: ref for ref in s.anchors()}
+s.finish(s.start(s.action("review:pa+pb", "keepAll", after_ref=positions["open"])))
+result = s.finish(s.start(s.action("review:na+nb", "keepAll", after_ref=positions["next"])))
+```
+
+两种到达顺序都得到 open、pa、pb、next、na、nb，组外 open 仍在 next 前。若显式共用位置，第二次提交被拒绝，保留第一次成功的预览。改选位置从原计划重算，撤回恢复待核，迟到结果不能回填。混合重录对照另验证删除正被引用的锚点会报 `anchorMissing`，撤回插入后再删除则该位置消失。同版换片段实例时拒绝旧结果，不猜替代位置。
 
 ## 局限与下一步
 

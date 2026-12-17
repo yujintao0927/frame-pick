@@ -36,7 +36,15 @@ class Session:
     def _live_answers(self):
         return self._pending.answers if self._pending else self._answers
 
-    def action(self, case_id, choice, segment=None):
+    def anchors(self):
+        """Return surviving original references in preview order, never new insertions."""
+        self._check()
+        result = self._pending.result if self._pending else self._result
+        original = self._state["before"]["order"]
+        return [deepcopy(self._state["sources"][key]["ref"])
+                for key in result["after"]["order"] if key in original]
+
+    def action(self, case_id, choice, segment=None, *, after_ref=None):
         """Bind a displayed option to this session and its current committed draft."""
         self._check()
         case = next((c for c in self._state["cases"] if c["caseId"] == case_id), None)
@@ -51,6 +59,13 @@ class Session:
                            (a["keepRefs"][0]["segmentId"] if choice == "select" else None) == segment), None)
             if answer is None:
                 raise ValueError("invalidChoice")
+        if answer and answer["confirmed"] and case["location"] == "review" and self._state["before"]["order"]:
+            # The batch demo suggests the last slot. A session needs an explicit choice.
+            if after_ref not in self.anchors():
+                raise ValueError("invalidAnchor")
+            answer["afterRef"] = deepcopy(after_ref)
+        elif after_ref is not None:
+            raise ValueError("invalidAnchor")
         token = object()
         self._actions[token] = (digest, answer)
         return token
