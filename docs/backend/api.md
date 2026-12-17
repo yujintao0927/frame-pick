@@ -1,5 +1,7 @@
 # 浏览器 API 讨论稿
 
+[E01 实际路由、前端调用与待定差异](e01-api-audit.md)
+
 [返回评审](README.md) · 扩展 [07](../07-backend.md)，以 architecture A1 讨论稿对齐编辑语义。前缀 `/api/v1`，P = `/projects/{projectId}`。示例省略会话、CSRF 和追踪头。除登录外均认证。创建工程、上传会话、完成上传、编辑、任务及动作、授权和反馈携带稳定 Idempotency-Key，分片用上传 ID、序号和摘要。列表以 cursor、limit 请求，返回 items、nextCursor。时间戳 UTC，ID 为不透明字符串。
 
 | 方法与路径 | 输入 → 成功结果 |
