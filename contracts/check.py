@@ -149,6 +149,7 @@ if __name__ == "__main__":
     from e01_checks import check_e01
     from recovery_checks import check_recovery
     from caption_checks import check_captions
+    from caption_history_checks import check_caption_history
 
     base = json.loads((ROOT / "m1.json").read_text(encoding="utf8"))
     doc = (ROOT.parent / "docs/07-backend.md").read_text(encoding="utf8")
@@ -161,3 +162,7 @@ if __name__ == "__main__":
     run(recovery, "recovery-reject.json", lambda trace: check_recovery(trace, e01))
     captions = json.loads((ROOT / "captions.json").read_text(encoding="utf8"))
     run(captions, "captions-reject.json", lambda sample: check_captions(sample, e01))
+    history = json.loads((ROOT / "caption-history.json").read_text(encoding="utf8"))
+    # Include the read-only inputs in each negative case's deep copy.
+    run(dict(history, e01=e01, captions=captions), "caption-history-reject.json",
+        lambda data: check_caption_history(data, data["e01"], data["captions"]))

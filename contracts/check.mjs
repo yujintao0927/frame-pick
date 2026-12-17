@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {checkE01} from "./e01_checks.mjs";
 import {checkRecovery} from "./recovery_checks.mjs";
 import {checkCaptions} from "./caption_checks.mjs";
+import {checkCaptionHistory} from "./caption_history_checks.mjs";
 
 function check(ok, reason) {
   if (!ok) throw new Error(reason);
@@ -137,4 +138,7 @@ run(read("m1.json"), "reject.json", validate);
 const e01 = read("e01.json");
 run(e01, "e01-reject.json", checkE01);
 run(read("recovery.json"), "recovery-reject.json", trace => checkRecovery(trace, e01));
-run(read("captions.json"), "captions-reject.json", sample => checkCaptions(sample, e01));
+const captions = read("captions.json");
+run(captions, "captions-reject.json", sample => checkCaptions(sample, e01));
+run({...read("caption-history.json"), e01, captions}, "caption-history-reject.json",
+  data => checkCaptionHistory(data, data.e01, data.captions));
