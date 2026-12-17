@@ -46,3 +46,38 @@ $ai = "$work/experiments/ai-director"
 ```
 
 本机复跑包含 8 项架构测试、3 个文本预览、6 次整句核对、12 次摘要篡改拒绝、3 项 AI 测试和媒体的 9 个拒绝场景。媒体脚本另建临时目录写五份合成 WAV。a 的保留段为 48000 采样，a/j 接缝前后各 200 毫秒共 19200 采样。原回放目录只读。
+
+## 逐源授权与交付前复核
+
+本轮固定媒体 `ea3fd6b`、后端 `530a757`。只核对已有实验，未引入播放接口。按显式选择的工程和版本查固定引用，不能用最新 head 替代所选版本。
+
+| 场景 | 判定 |
+|---|---|
+| 工程回听 r2 [0.8, 1.2) 秒 | a 源 [1.8, 2) 加 j 源 [0, 0.2)，每侧 9600 个采样。任一覆盖源失权，整段拒绝。恰止于 1 秒只检查 a，恰从 1 秒起只检查 j |
+| 读取已有素材 | 逐源核对实例、资产、读取权、验证可用性、权限版本与验证代次。单独关闭渲染权且代次不变仍可定位。整片导出另要求所有入选源可读且可渲染 |
+| 原片 | 工程选择不能授予原片访问。未入选 f 即使两权为真也没有版本绑定。后端缺独立原片用途、授权窗口和期限，`source-only` 不返回字节。媒体单源窗口只是本地试验条件 |
+
+**媒体内存对照。** `6e96b01` 接受数值 1 冒充可用、浮点代次和回调内撤权后的结果。`ea3fd6b` 复跑单源读前 15 次拒绝、读后撤权丢弃，跨缝 49 次拒绝均零交付，含缓存命中后失权。其时序由同步回调驱动。另测该版本单独调用 `validate_position` 时，仅换工程 ID 仍通过，按新授权重新构造位置也能通过。入口仍须独立校验工程和版本保存的引用，不能仅刷新缓存中的代次。
+
+**临时 PostgreSQL 对照。** 后端 `test_post_decode_recheck` 在新事务内注入失权并回滚。[独立用例](../../contracts/verify_playback_snapshot.py)复用后端一次性库夹具，以真实导入的 MOV 解码两段 PCM。先验证有效交付，再重新解码，另一连接提交 j 撤权。保留的 REPEATABLE READ 事务仍能查到两段。交付前新开的只读事务只允许单独 a，整段因 j 返回 `ACCESS`。恢复 j 读取权并递增权限版本，同时递增 a 验证代次后，旧事务仍通过，新事务两侧均为 `SOURCE_CHANGED`。拒绝时交付回调调用数为零。这里使用真实事务和解码，交付用 Mock 计数，未证明在线服务原子性，最后一次检查与实际发送之间仍有时间差。
+
+在上文环境中另备后端 Python 环境 `$bp`、本机已缓存的 `postgres:16-alpine` 和 Docker。下列命令只写新建临时目录与夹具自建即销毁的临时库。`$root/sources` 需为完整十源合成目录。
+
+```powershell
+$joint = Join-Path $env:TEMP ("fp-auth-" + [guid]::NewGuid())
+foreach ($pair in @("backend 530a757", "ai-director adb619e", "media-engine ea3fd6b")) {
+  $name, $rev = $pair.Split(" ")
+  New-Item -ItemType Directory "$joint/$name" -Force | Out-Null
+  git archive --format=tar -o "$joint/$name.tar" $rev experiments eval
+  tar -xf "$joint/$name.tar" -C "$joint/$name"
+}
+$env:FP_TRIAL_CONTRACTS = (Resolve-Path contracts).Path
+$env:FP_E01_SOURCES = Join-Path $root sources
+$env:PYTHONPATH = $env:FP_TRIAL_CONTRACTS
+$media = "$joint/media-engine/experiments/media-engine"
+& $py -B "$media/test_playback_access.py" $root
+& $py -B "$media/test_playback_seam.py" $root
+$back = "$joint/backend/experiments/backend-import"
+$env:PYTHONPATH = "$back;$env:FP_TRIAL_CONTRACTS"
+& $bp -B -m pytest -p no:cacheprovider -q "$back/test_source_context.py" contracts/verify_playback_snapshot.py
+```
