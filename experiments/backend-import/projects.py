@@ -1,0 +1,292 @@
+"""Single-owner E01 experiment. Routes installed only by the loopback launcher."""
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+from uuid import uuid4
+
+from fastapi import Request, Response
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from processing import Refused, render_verified, verified
+from service import app, connect, digest, reject, verification_receipt
+
+PROJECT = "synthetic-E01"
+P = "/api/v1/projects/" + PROJECT
+DIRECTOR = Path(__file__).resolve().parents[3] / "ai-director/experiments/ai-director/e01.py"
+
+
+def sources(db, ids, audit=None):
+    with db.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute("""
+            SELECT s.source,s.can_read,s.can_render,s.expected,s.version,s.duration,u.original,u.digest,
+                   a.id,a.verification,a.epoch,a.error,a.error IS NOT NULL AS has_error
+            FROM sources s JOIN uploads u ON u.id=s.upload JOIN assets a ON a.upload=u.id
+            WHERE s.source=ANY(%s) AND s.can_read AND s.can_render AND u.state='ready'
+              AND u.owner='alice' AND u.project=%s
+            ORDER BY s.source FOR UPDATE OF s,u,a
+        """, (ids, PROJECT)).fetchall()
+    if len(rows) != len(ids):
+        raise Refused("SOURCE_NOT_AVAILABLE")
+    data, refs = {}, {}
+    for r in rows:
+        if not verified(r["id"], verification_receipt(
+                r["id"], r["verification"], r["error"], r["has_error"])):
+            raise Refused("UNVERIFIED")
+        if r["digest"] != r["expected"] or digest(r["original"]) != r["digest"]:
+            raise Refused("DIGEST_MISMATCH")
+        key = r["source"]
+        data[key] = r["original"]
+        refs[key] = dict(sourceId=key, assetId=r["id"], digestRef=r["digest"],
+                         permissionVersion=r["version"], verificationEpoch=r["epoch"],
+                         durationUs=r["duration"])
+        if audit is not None:
+            audit.append(dict(refs[key], canRead=r["can_read"], canRender=r["can_render"],
+                              verification=verification_receipt(r["id"], r["verification"],
+                                                                r["error"], r["has_error"])))
+    return refs, data
+
+
+def check_refs(db, refs, audit=None):
+    current, data = sources(db, list(refs), audit)
+    if current != refs:
+        raise Refused("SOURCE_CHANGED")
+    return data
+
+
+@app.exception_handler(Refused)
+async def blocked(request, exc):
+    return reject(409, str(exc))
+
+
+@app.post(P + "/generate")
+def generate():
+    with connect() as db:
+        refs, _ = sources(db, list("abcdefghij"))
+    imports = [{k: r[k] for k in ("sourceId","assetId","digestRef","durationUs")}
+               for r in refs.values()]
+    bindings = [dict(sourceId=k, assetId=r["assetId"],
+                     digestRef=app.state.manifest[k]["digestRef"]) for k,r in refs.items()]
+    child = subprocess.run([sys.executable, "-B", DIRECTOR],
+                           input=json.dumps(dict(bindings=bindings, imports=imports)).encode(),
+                           capture_output=True, timeout=10,
+                           env={k: os.environ[k] for k in ("SystemRoot","TEMP","TMP") if k in os.environ})
+    if child.returncode:
+        return reject(422, "B1_REJECTED")
+    reply = json.loads(child.stdout)
+    project = reply["project"]
+    clips = project["clips"]
+    keys = [c["assetId"] for c in clips]
+    if (project["projectId"] != PROJECT or project["revision"] != "r1"
+            or len(set(keys)) != len(keys) or len(keys) != 6 or not set(keys) <= refs.keys()
+            or any(c != dict(id=k, assetId=k, inUs=0, outUs=refs[k]["durationUs"],
+                             startUs=i*2000000) for i,(k,c) in enumerate(zip(keys,clips)))
+            or [dict(c, assetId=refs[c["assetId"]]["assetId"]) for c in clips] != reply["resolvedClips"]):
+        raise Refused("INVALID_PROJECT")
+    selected = {k: refs[k] for k in keys}
+    with connect() as db:
+        check_refs(db, refs)
+        db.execute("INSERT INTO revisions(id,snapshot,refs) VALUES ('r1',%s,%s) "
+                   "ON CONFLICT DO NOTHING", (Jsonb(project), Jsonb(selected)))
+        if db.execute("SELECT snapshot,refs FROM revisions WHERE id='r1'").fetchone() != (project, selected):
+            raise Refused("BASE_CHANGED")
+    return project
+
+
+@app.get(P)
+def head():
+    with connect() as db:
+        row = db.execute("SELECT snapshot FROM revisions ORDER BY id DESC LIMIT 1").fetchone()
+        return row[0] if row else reject(404, "PROJECT_NOT_GENERATED")
+
+
+@app.get(P + "/revisions/{revision}")
+def version(revision: str):
+    with connect() as db:
+        row = db.execute("SELECT snapshot FROM revisions WHERE id=%s", (revision,)).fetchone()
+        return row[0] if row else reject(404, "NOT_FOUND")
+
+
+@app.post(P + "/edits")
+def edit(request: Request, body: dict):
+    key = request.headers.get("Idempotency-Key")
+    if not key or not isinstance(body.get("groupId"), str) or not body["groupId"]:
+        return reject(422, "KEY_REQUIRED")
+    with connect() as db:
+        row = db.execute("SELECT snapshot,refs FROM revisions WHERE id='r1' FOR UPDATE").fetchone()
+        if not row:
+            return reject(404, "PROJECT_NOT_GENERATED")
+        old = db.execute("SELECT request_key,edit,receipt FROM revisions WHERE id='r2'").fetchone()
+        if old:
+            if (key, body) == old[:2]:
+                return old[2]
+            return reject(409, "REVISION_CONFLICT", currentRevision="r2")
+        if body.get("baseRevision") != "r1":
+            return reject(409, "REVISION_CONFLICT", currentRevision="r1")
+        project, refs = row
+        check_refs(db, refs)
+        clips = project["clips"]
+        commands = body.get("commands")
+        if (not isinstance(commands, list) or len(commands) != 1 or not isinstance(commands[0], dict)
+                or any(type(commands[0].get(k)) is not int for k in ("fromSourceUs", "toSourceUs"))):
+            return reject(422, "UNSUPPORTED_EDIT")
+        if body.get("commands") != [dict(op="rippleDelete", clipId="a",
+                                         fromSourceUs=0, toSourceUs=1000000)] or clips[0]["id"] != "a":
+            return reject(422, "UNSUPPORTED_EDIT")
+        project["revision"] = "r2"
+        clips[0]["inUs"] = 1000000
+        for c in clips[1:]:
+            c["startUs"] -= 1000000
+        end = clips[-1]["startUs"] + clips[-1]["outUs"]
+        receipt = dict(projectId=PROJECT, revision="r2", parentId="r1", groupId=body["groupId"],
+                       clipMap={c["id"]:[c["id"]] for c in clips}, orphanIds=[],
+                       invalidated=dict(oldUs=[[0,end+1000000]], newUs=[[0,end]]),
+                       preview=dict(revision="r2", state="pending"))
+        db.execute("INSERT INTO revisions VALUES ('r2',%s,%s,%s,%s,%s)",
+                   (Jsonb(project), Jsonb(refs), key, Jsonb(body), Jsonb(receipt)))
+        return receipt
+
+
+@app.post(P + "/jobs", status_code=202)
+def export(request: Request, body: dict):
+    key = request.headers.get("Idempotency-Key")
+    rev = body.get("baseRevision")
+    if not key or body.get("kind") != "export" or rev not in ("r1","r2"):
+        return reject(422, "INVALID_EXPORT")
+    with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(2)")
+        old = db.execute("SELECT id,request FROM exports WHERE request_key=%s", (key,)).fetchone()
+        if old:
+            if old[1] != body:
+                return reject(409, "KEY_CONFLICT")
+            job = old[0]
+        else:
+            row = db.execute("SELECT snapshot,refs FROM revisions WHERE id=%s", (rev,)).fetchone()
+            if not row:
+                return reject(404, "NOT_FOUND")
+            check_refs(db, row[1])
+            job = "export-" + uuid4().hex
+            db.execute("INSERT INTO exports(id,revision,plan,request_key,request,snapshot,refs) "
+                       "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                       (job,rev,uuid4().hex,key,Jsonb(body),Jsonb(row[0]),Jsonb(row[1])))
+    return dict(jobId=job, state="queued", seq=1)
+
+
+def export_status(request, project, job):
+    if project != PROJECT:
+        return reject(404, "NOT_FOUND")
+    with connect() as db:
+        row = db.execute("SELECT revision,seq,state,stage,code,digest FROM exports WHERE id=%s",
+                         (job,)).fetchone()
+        if not row:
+            return reject(404, "NOT_FOUND")
+        rev, seq, state, stage, code, checksum = row
+        result = dict(jobId=job, baseRevision=rev, revision=rev, seq=seq, state=state, stage=stage)
+        if checksum:
+            result.update(artifactId=job, sha256=checksum)
+        if code:
+            result["error"] = dict(code=code, message=code, retryable=False, requestId=job)
+        return result
+
+
+app.state.export_status = export_status
+
+
+@app.get(P + "/artifacts/{job}")
+def read(request: Request, job: str):
+    with connect() as db:
+        row = db.execute("SELECT result,digest,revision,refs FROM exports "
+                         "WHERE id=%s AND state='succeeded'", (job,)).fetchone()
+        if not row:
+            return reject(404, "NOT_FOUND")
+        data, checksum, rev, refs = row
+        check_refs(db, refs)
+        if digest(data) != checksum:
+            raise Refused("INVALID_ARTIFACT")
+    headers = {"ETag": '"'+checksum+'"', "X-Revision": rev, "Accept-Ranges": "bytes"}
+    value = request.headers.get("Range")
+    if not value:
+        return Response(data, media_type="video/mp4", headers=headers)
+    match = re.fullmatch(r"bytes=(\d{1,16})-(\d{0,16})", value)
+    if match:
+        start = int(match[1])
+        end = min(int(match[2] or len(data)), len(data)-1)
+        if start <= end:
+            headers["Content-Range"] = f"bytes {start}-{end}/{len(data)}"
+            return Response(data[start:end+1], 206, headers, "video/mp4")
+    return Response(status_code=416, headers={"Content-Range": f"bytes */{len(data)}"})
+
+
+def gate(db, job, epoch, previous=None, audit=None):
+    row = db.execute("""
+        SELECT e.plan,e.revision,e.snapshot,e.refs FROM exports e
+        JOIN revisions r ON r.id=e.revision AND r.snapshot=e.snapshot AND r.refs=e.refs
+        WHERE e.id=%s AND e.epoch=%s AND e.state='running' AND e.deadline>clock_timestamp()
+        FOR UPDATE OF e,r
+    """, (job,epoch)).fetchone()
+    if not row or (previous and previous != row):
+        raise Refused("STALE_RESULT")
+    return row, check_refs(db, row[3], audit)
+
+
+def run_export(command, evidence_dir=None):
+    with connect() as db:
+        ticket = db.execute("""
+            WITH candidate AS (
+                SELECT id FROM exports WHERE state='queued'
+                    OR (state='running' AND deadline<=clock_timestamp())
+                ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE exports SET state='running',stage='render',epoch=epoch+1,seq=seq+1,
+                deadline=clock_timestamp()+interval '90 seconds'
+            FROM candidate WHERE exports.id=candidate.id RETURNING exports.id,epoch
+        """).fetchone()
+    if not ticket:
+        return
+    job, epoch = ticket
+    try:
+        with connect() as db:
+            saved, data = gate(db, job, epoch)
+        plan, rev, project, refs = saved
+        entries, duration, ordered = [], 0, []
+        for i, clip in enumerate(project["clips"]):
+            source = clip["assetId"]
+            ref = refs[source]
+            begin, end = clip["inUs"], clip["outUs"]
+            if not 0 <= begin < end <= ref["durationUs"] or clip["startUs"] != duration:
+                raise Refused("INVALID_INTERVAL")
+            item = dict(assetId=ref["assetId"], ref=f"in{i}.mov", digestRef=ref["digestRef"],
+                        inUs=begin, outUs=end)
+            entries.append((item, data[source]))
+            ordered.append(ref)
+            duration += end-begin
+
+        def recheck():
+            with connect() as db:
+                gate(db, job, epoch, saved)
+                db.execute("UPDATE exports SET seq=seq+1,stage='verify' WHERE id=%s", (job,))
+
+        output, checksum, rendered, report = render_verified(
+            job, command, epoch, rev, plan, entries, duration, recheck, cap=10000000)
+        if rev == "r2" and rendered.get("engineVersion") != "synthetic-2":
+            raise Refused("UNSUPPORTED_ENGINE")
+        with connect() as db:
+            current = []
+            gate(db, job, epoch, saved, current)
+            evidence = dict(jobId=job, epoch=epoch, revision=rev, planId=plan, bindings=ordered,
+                            renderResult=rendered, verifyResult=report, sha256=checksum,
+                            current=current)
+            saved_count = db.execute("UPDATE exports SET state='succeeded',result=%s,digest=%s,evidence=%s,"
+                       "seq=seq+1,deadline=NULL WHERE id=%s AND epoch=%s AND state='running' "
+                       "AND deadline>clock_timestamp()", (output,checksum,Jsonb(evidence),job,epoch)).rowcount
+        if saved_count and evidence_dir:
+            (evidence_dir / (job+".json")).write_text(json.dumps(evidence), encoding="utf8")
+    except (Refused, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        code = str(exc) if isinstance(exc, Refused) else "CHILD_IO"
+        with connect() as db:
+            db.execute("UPDATE exports SET state=%s,code=%s,seq=seq+1,deadline=NULL "
+                       "WHERE id=%s AND epoch=%s AND state='running' AND deadline>clock_timestamp()",
+                       ("cancelled" if code == "CANCELLED" else "failed",code,job,epoch))

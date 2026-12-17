@@ -16,6 +16,10 @@ U = P + "/uploads/{upload}"
 J = P + "/jobs/{job}"
 
 
+def block_size(project):
+    return 65536 if project == "synthetic-E01" else 1024
+
+
 def connect():
     return psycopg.connect(os.environ["FP_EXPERIMENT_DB"])
 
@@ -56,7 +60,7 @@ def snapshot(request: Request, project: str, upload: str):
         u = authorized(request, db, project, upload)
         if isinstance(u, JSONResponse):
             return u
-        result = dict(uploadId=upload, state=u["state"], partSize=1024,
+        result = dict(uploadId=upload, state=u["state"], partSize=block_size(project),
                       parts=parts(db, upload), jobId=u["current_job"])
         if u["state"] == "ready":
             result["assetId"] = db.execute("SELECT id FROM assets WHERE upload=%s",
@@ -68,7 +72,7 @@ def snapshot(request: Request, project: str, upload: str):
 async def put(request: Request, project: str, upload: str, n: int):
     data = bytearray()
     async for chunk in request.stream():
-        if len(data) + len(chunk) > 1024:
+        if len(data) + len(chunk) > block_size(project):
             return reject(413, "PART_TOO_LARGE")
         data.extend(chunk)
     return await run_in_threadpool(store_part, request, project, upload, n, data)
@@ -80,7 +84,7 @@ def store_part(request, project, upload, n, data):
         if isinstance(u, JSONResponse):
             return u
         h = digest(data)
-        if (n < 1 or not data or len(data) != min(1024, u["size"] - (n-1)*1024)
+        if (n < 1 or not data or len(data) != min(block_size(project), u["size"] - (n-1)*block_size(project))
                 or h != request.headers.get("X-Part-SHA256")):
             return reject(422, "INVALID_PART")
         old = db.execute("SELECT digest FROM parts WHERE upload=%s AND n=%s",
@@ -112,7 +116,7 @@ def complete(request: Request, project: str, upload: str, body: dict):
             job = first[0]
         else:
             received = parts(db, upload)
-            missing = set(range(1, (u["size"]+1023)//1024+1)) - {p["n"] for p in received}
+            missing = set(range(1, (u["size"]-1)//block_size(project)+2)) - {p["n"] for p in received}
             if missing:
                 return reject(409, "MISSING_PARTS", missingParts=sorted(missing))
             expected = [{"n": p["n"], "sha256": p["sha256"]} for p in received]
@@ -128,6 +132,8 @@ def complete(request: Request, project: str, upload: str, body: dict):
 
 @app.get(J)
 def status(request: Request, project: str, job: str):
+    if job.startswith("export-") and hasattr(request.app.state, "export_status"):
+        return request.app.state.export_status(request, project, job)
     with connect() as db:
         u = authorized(request, db, project, job=job)
         if isinstance(u, JSONResponse):

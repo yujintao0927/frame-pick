@@ -7,11 +7,9 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
-import time
 
 from fastapi.testclient import TestClient
 import imageio_ffmpeg
-import psycopg
 import pytest
 
 import service
@@ -49,29 +47,9 @@ def sha(data):
 
 @pytest.fixture(scope="module")
 def database():
-    password = secrets.token_hex(24)
-    env = dict(os.environ, POSTGRES_PASSWORD=password)
-    container = subprocess.check_output([
-        "docker", "run", "--rm", "-d", "--pull=never", "-p", "127.0.0.1::5432",
-        "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_PASSWORD",
-        "postgres:16-alpine"
-    ], env=env, text=True).strip()
-    try:
-        port = subprocess.check_output(["docker", "port", container, "5432/tcp"],
-                                       text=True).strip().split(":")[-1]
-        dsn = f"postgresql://postgres:{password}@127.0.0.1:{port}/postgres"
-        for _ in range(100):
-            try:
-                with psycopg.connect(dsn, connect_timeout=2) as db:
-                    db.execute((HERE / "schema.sql").read_text())
-                break
-            except psycopg.OperationalError:
-                time.sleep(.2)
-        else:
-            pytest.fail("Temporary PostgreSQL did not start")
+    from temporary import database as temporary_database
+    with temporary_database() as dsn:
         yield dsn
-    finally:
-        subprocess.run(["docker", "rm", "-f", container], check=True)
 
 
 @pytest.fixture

@@ -1,10 +1,12 @@
 # M1 异步导入隔离实验
 
+第三轮十源 HTTP 服务、启动与清理、前端接口和回归证据见 [E01 联调](E01.md)。下文保留单源基线。
+
 对应 [FP01、FP12](../../docs/02-product.md)、[导入回执](../../docs/backend/api.md) 和 T01、T08、T12 的部分故障场景。仅用于合成输入。禁止把此服务接到真实账号、素材或数据库。
 
 ## 复跑
 
-从 backend 仓库根目录执行。需要 Python 3.10、Docker Linux 容器及本机已有 postgres:16-alpine 镜像。依赖准备与实验分开。下例使用 PowerShell，跨分支比对只读 architecture 工作区，已验证提交 92f54d0。
+从 backend 仓库根目录执行。需要 Python 3.10、Docker Linux 容器及本机已有 postgres:16-alpine 镜像。依赖准备与实验分开。下例使用 PowerShell，跨分支比对只读 architecture 工作区，初次验证提交 92f54d0，第三轮复核 40798be。
 
 ```powershell
 python -m venv experiments/backend-import/.venv
@@ -13,7 +15,7 @@ $env:FP_M1_CONTRACT = (Resolve-Path ../architecture/contracts/m1.json -ErrorActi
 & experiments/backend-import/.venv/Scripts/python.exe -B -m pytest -q experiments/backend-import
 ```
 
-也可把 FP_M1_CONTRACT 指向已集成的 contracts/m1.json。未设置时仅执行本地断言，不做跨分支比对。测试自动创建随机口令和随机回环端口的临时 PostgreSQL，使用 tmpfs，无宿主挂载，结束强制移除本次容器。测试不接受已有数据库，使用 FastAPI TestClient 发 ASGI 请求，子进程启动独立 Python worker，每次最多领取一个任务。FFmpeg 来自 imageio-ffmpeg，只从管道处理合成输入。测试无需外部业务服务。
+也可把 FP_M1_CONTRACT 指向已集成的 contracts/m1.json。未设置时仅执行本地断言，不做跨分支比对。测试自动创建随机口令和随机回环端口的临时 PostgreSQL，使用 tmpfs，无宿主挂载，结束强制移除本次容器。测试不接受已有数据库，使用 FastAPI TestClient 发 ASGI 请求，子进程启动独立 Python worker，每次最多领取一个任务。FFmpeg 来自 imageio-ffmpeg，使用私有临时文件读取合成输入。测试无需外部业务服务。
 
 ## 服务端保证与观测点
 

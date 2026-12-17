@@ -3,6 +3,8 @@ import argparse
 import os
 import subprocess
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import imageio_ffmpeg
@@ -78,6 +80,13 @@ def finish(ticket, code=None):
 
 
 def probe(data, unavailable, full=False):
+    with TemporaryDirectory() as root:
+        path = Path(root) / "source"
+        path.write_bytes(data)
+        return decode(path, data, unavailable, full)
+
+
+def decode(path, data, unavailable, full):
     fmt = "mov" if data[4:8] == b"ftyp" else "matroska"
     options = ["-map", "0:a?"] if full else ["-frames:v", "1"]
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
@@ -87,9 +96,9 @@ def probe(data, unavailable, full=False):
                 raise OSError("simulated unavailable decoder")
             result = subprocess.run([
                 imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-xerror",
-                "-protocol_whitelist", "pipe", "-f", fmt, "-i", "pipe:0",
+                "-protocol_whitelist", "file", "-f", fmt, "-i", str(path),
                 "-map", "0:v:0", *options, "-abort_on", "empty_output", "-f", "null", "-"
-            ], input=data, capture_output=True, timeout=8, env=env)
+            ], stdin=subprocess.DEVNULL, capture_output=True, timeout=8, env=env)
             if result.returncode:
                 return "DECODE_FAILED" if full else "INVALID_MEDIA"
             return None

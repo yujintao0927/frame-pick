@@ -108,7 +108,7 @@ if os.getenv("FP_MEDIA_WORKER"):
             imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i",
             "testsrc2=size=320x180:rate=25:duration=2", "-f", "lavfi", "-i",
             "sine=sample_rate=48000:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a", "pcm_s16le", "-movflags", "+faststart", str(path)
+            "-c:a", "pcm_s16le", str(path)
         ], check=True)
         data = path.read_bytes()
         job = submit(client, data)

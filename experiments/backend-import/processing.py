@@ -82,6 +82,38 @@ def invoke(command, request, inputs, attempt):
     return terminal
 
 
+def render_verified(job, command, epoch, revision, plan, entries, duration, before_verify, cap=CAP):
+    base = dict(protocol=1, jobId=job, attempt=epoch, epoch=epoch,
+                revision=revision, planId=plan, profileRef="synthetic-180p25",
+                limits=dict(timeoutSec=30, outputBytes=cap))
+    with TemporaryDirectory() as root:
+        inputs = Path(root) / "inputs"
+        inputs.mkdir()
+        for item, data in entries:
+            (inputs / item["ref"]).write_bytes(data)
+        render = Path(root) / "render"
+        req = dict(base, stage="render", inputs=[item for item, _ in entries])
+        result = invoke(command, req, inputs, render)
+        output = render / "video.mp4"
+        if (result.get("outputRef") != output.name or output.is_symlink()
+                or not output.is_file() or not 0 < output.stat().st_size <= cap
+                or result.get("durationUs") != duration):
+            raise Refused("INVALID_OUTPUT")
+        data = output.read_bytes()
+        checksum = digest(data)
+        if checksum != result.get("digestRef"):
+            raise Refused("DIGEST_MISMATCH")
+        before_verify()
+        req = dict(base, stage="verify", durationUs=duration, inputs=[dict(
+            assetId="rendered", ref=output.name, digestRef=checksum)])
+        report = invoke(command, req, render, Path(root) / "verify")
+        if (report.get("digestRef") != checksum or report.get("durationUs") != duration
+                or report.get("frames") != (duration*25+999999)//1000000
+                or report.get("samples") != (duration*48000+999999)//1000000):
+            raise Refused("INVALID_VERIFICATION")
+    return data, checksum, result, report
+
+
 def run(job, command):
     claimed = claim(job)
     if not claimed:
@@ -90,36 +122,14 @@ def run(job, command):
     try:
         with connect() as db:
             source = gate(db, job, epoch)
-        base = dict(protocol=1, jobId=job, attempt=epoch, epoch=epoch,
-                    revision=source["revision"], planId="plan1", profileRef="synthetic-180p25",
-                    limits=dict(timeoutSec=30, outputBytes=CAP))
-        with TemporaryDirectory() as root:
-            inputs = Path(root) / "inputs"
-            inputs.mkdir()
-            (inputs / "inA.mov").write_bytes(source["original"])
-            render = Path(root) / "render"
-            req = dict(base, stage="render", inputs=[dict(
-                assetId=source["asset"], ref="inA.mov", digestRef=source["digest"])])
-            result = invoke(command, req, inputs, render)
-            output = render / "video.mp4"
-            duration = source["duration_us"]
-            if (result.get("outputRef") != output.name or output.is_symlink()
-                    or not output.is_file() or not 0 < output.stat().st_size <= CAP
-                    or result.get("durationUs") != duration):
-                raise Refused("INVALID_OUTPUT")
-            data = output.read_bytes()
-            checksum = digest(data)
-            if checksum != result.get("digestRef"):
-                raise Refused("DIGEST_MISMATCH")
+        def recheck():
             with connect() as db:
                 gate(db, job, epoch, source)
-            req = dict(base, stage="verify", durationUs=duration, inputs=[dict(
-                assetId="rendered", ref=output.name, digestRef=checksum)])
-            report = invoke(command, req, render, Path(root) / "verify")
-            if (report.get("digestRef") != checksum or report.get("durationUs") != duration
-                    or report.get("frames") != (duration*25+999999)//1000000
-                    or report.get("samples") != (duration*48000+999999)//1000000):
-                raise Refused("INVALID_VERIFICATION")
+
+        entry = dict(assetId=source["asset"], ref="inA.mov", digestRef=source["digest"])
+        data, checksum, _, _ = render_verified(
+            job, command, epoch, source["revision"], "plan1",
+            [(entry, source["original"])], source["duration_us"], recheck)
         with connect() as db:
             gate(db, job, epoch, source)
             db.execute("UPDATE processing SET state='succeeded',result=%s,digest=%s,deadline=NULL "
