@@ -1,9 +1,13 @@
 """Adversarial changes after successful render, before registration."""
+from concurrent.futures import ThreadPoolExecutor
 import json
+from threading import Event
+import time
 import os
 from pathlib import Path
 import sys
 
+from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 import pytest
 
@@ -144,3 +148,118 @@ if os.getenv("FP_E01_SOURCES") and os.getenv("FP_MEDIA_WORKER"):
             assert code == {"late":"NEW_ATTEMPT","revoke":"SOURCE_NOT_AVAILABLE",
                             "failed":"UNVERIFIED"}[fault]
             print(json.dumps(dict(fault=fault, rendered=observed[0], registered=count, code=code)))
+
+
+EDIT = dict(baseRevision="r1", groupId="e01-cut", commands=[dict(
+    op="rippleDelete", clipId="a", fromSourceUs=0, toSourceUs=1000000)])
+EXPORT = dict(kind="export", baseRevision="r1")
+
+
+def post(client, route, body, key):
+    return client.post(projects.P + route, json=body, headers={"Idempotency-Key": key})
+
+
+def counts():
+    with connect() as db:
+        return db.execute("SELECT (SELECT count(*) FROM revisions WHERE id='r2'),"
+                          "(SELECT count(*) FROM exports WHERE id<>'job')").fetchone()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("fromSourceUs", False), ("fromSourceUs", 0.0), ("toSourceUs", 1000000.0)])
+def test_replay_type(prepared, field, value):
+    invalid = dict(EDIT, commands=[{**EDIT["commands"][0], field:value}])
+    with TestClient(projects.app) as client:
+        assert post(client, "/edits", invalid, "cut").status_code == 422
+        original = post(client, "/edits", EDIT, "cut")
+        assert original.status_code == 200
+        assert post(client, "/edits", invalid, "cut").status_code == 422
+        replay = post(client, "/edits", EDIT, "cut")
+        assert replay.status_code == 200 and replay.json() == original.json()
+        assert counts() == (1,0)
+
+
+def test_replay_and_refresh(prepared):
+    with TestClient(projects.app) as client:
+        first = post(client, "/edits", EDIT, "cut")
+        assert first.status_code == 200
+        other = dict(EDIT, groupId="tab-b")
+        changed = post(client, "/edits", other, "cut")
+        assert changed.status_code == 409 and changed.json()["code"] == "KEY_CONFLICT"
+        stale = post(client, "/edits", other, "tab-b")
+        assert stale.status_code == 409 and stale.json()["currentRevision"] == "r2"
+        assert stale.json()["code"] == "REVISION_CONFLICT"
+        receipt = post(client, "/jobs", EXPORT, "export")
+        job = receipt.json()["jobId"]
+        with connect() as db:
+            db.execute("UPDATE exports SET state='running',stage='verify',seq=3 WHERE id=%s", (job,))
+        assert post(client, "/jobs", EXPORT, "export").json() == receipt.json()
+        assert post(client, "/jobs", dict(EXPORT, baseRevision="r2"), "export").status_code == 409
+        latest = client.get(projects.P + "/jobs/" + job).json()
+        assert latest == dict(jobId=job, revision="r1", baseRevision="r1", seq=3,
+                              state="running", stage="verify")
+        assert counts() == (1,1)
+
+
+def test_edit_while_export_holds_references(prepared, monkeypatch):
+    # Match the architecture reproducer. Observe a real database wait, not a sleep race.
+    held = Event()
+    check = projects.check_refs
+
+    def pause(db, refs, *args):
+        data = check(db, refs, *args)
+        if not held.is_set():
+            held.set()
+            with connect() as observer:
+                observer.autocommit = True
+                for _ in range(200):
+                    if observer.execute("SELECT 1 FROM pg_stat_activity WHERE "
+                                        "%s=ANY(pg_blocking_pids(pid))",
+                                        (db.info.backend_pid,)).fetchone():
+                        break
+                    time.sleep(.02)
+                else:
+                    pytest.fail("expected an edit blocked by the export transaction")
+        return data
+
+    monkeypatch.setattr(projects, "check_refs", pause)
+    with TestClient(projects.app) as client, ThreadPoolExecutor(2) as pool:
+        export = pool.submit(post, client, "/jobs", EXPORT, "export")
+        assert held.wait(5)
+        edit = pool.submit(post, client, "/edits", EDIT, "cut")
+        assert export.result(timeout=10).status_code == 202
+        assert edit.result(timeout=10).status_code == 200
+        assert counts() == (1,1)
+
+
+def test_parallel_duplicates(prepared):
+    with TestClient(projects.app) as client, ThreadPoolExecutor(4) as pool:
+        for path,body,key,status in [("/jobs",EXPORT,"export",202),("/edits",EDIT,"edit",200)]:
+            results = list(pool.map(lambda _: post(client,path,body,key), range(4)))
+            assert all(r.status_code == status and r.json() == results[0].json() for r in results)
+        assert counts() == (1,1)
+
+
+def test_two_independent_edits(prepared):
+    with TestClient(projects.app) as client, ThreadPoolExecutor(2) as pool:
+        def submit(key):
+            return post(client, "/edits", dict(EDIT, groupId=key), key)
+        winner, stale = sorted(pool.map(submit, ["one","two"]), key=lambda r: r.status_code)
+        assert winner.status_code == 200 and winner.json()["revision"] == "r2"
+        assert stale.status_code == 409 and stale.json()["currentRevision"] == "r2"
+        assert counts() == (1,0)
+
+
+def test_concurrent_registration(prepared, monkeypatch):
+    calls = []
+    def render(job, command, epoch, revision, plan, entries, duration, recheck, cap):
+        calls.append((job,epoch))
+        recheck()
+        return b"result", digest(b"result"), {}, {}
+    monkeypatch.setattr(projects, "render_verified", render)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(projects.run_export, [[],[],[],[]]))
+    assert calls == [("job",1)]
+    with connect() as db:
+        assert db.execute("SELECT state,epoch,result FROM exports").fetchall() == [
+            ("succeeded",1,b"result")]

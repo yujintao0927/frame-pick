@@ -115,13 +115,24 @@ def edit(request: Request, body: dict):
     key = request.headers.get("Idempotency-Key")
     if not key or not isinstance(body.get("groupId"), str) or not body["groupId"]:
         return reject(422, "KEY_REQUIRED")
+    # Python equality alone accepts False == 0 == 0.0, including on replay.
+    commands = body.get("commands")
+    if (body.keys() != {"baseRevision", "groupId", "commands"}
+            or not isinstance(body["baseRevision"], str)
+            or not isinstance(commands, list) or len(commands) != 1
+            or not isinstance(commands[0], dict)
+            or commands[0].keys() != {"op", "clipId", "fromSourceUs", "toSourceUs"}
+            or any(type(commands[0][k]) is not int for k in ("fromSourceUs", "toSourceUs"))):
+        return reject(422, "UNSUPPORTED_EDIT")
     with connect() as db:
         row = db.execute("SELECT snapshot,refs FROM revisions WHERE id='r1' FOR UPDATE").fetchone()
         if not row:
             return reject(404, "PROJECT_NOT_GENERATED")
         old = db.execute("SELECT request_key,edit,receipt FROM revisions WHERE id='r2'").fetchone()
         if old:
-            if (key, body) == old[:2]:
+            if key == old[0]:
+                if body != old[1]:
+                    return reject(409, "KEY_CONFLICT")
                 return old[2]
             return reject(409, "REVISION_CONFLICT", currentRevision="r2")
         if body.get("baseRevision") != "r1":
@@ -129,10 +140,6 @@ def edit(request: Request, body: dict):
         project, refs = row
         check_refs(db, refs)
         clips = project["clips"]
-        commands = body.get("commands")
-        if (not isinstance(commands, list) or len(commands) != 1 or not isinstance(commands[0], dict)
-                or any(type(commands[0].get(k)) is not int for k in ("fromSourceUs", "toSourceUs"))):
-            return reject(422, "UNSUPPORTED_EDIT")
         if body.get("commands") != [dict(op="rippleDelete", clipId="a",
                                          fromSourceUs=0, toSourceUs=1000000)] or clips[0]["id"] != "a":
             return reject(422, "UNSUPPORTED_EDIT")
@@ -160,11 +167,13 @@ def export(request: Request, body: dict):
         db.execute("SELECT pg_advisory_xact_lock(2)")
         old = db.execute("SELECT id,request FROM exports WHERE request_key=%s", (key,)).fetchone()
         if old:
-            if old[1] != body:
+            if json.dumps(old[1], sort_keys=True) != json.dumps(body, sort_keys=True):
                 return reject(409, "KEY_CONFLICT")
             job = old[0]
         else:
-            row = db.execute("SELECT snapshot,refs FROM revisions WHERE id=%s", (rev,)).fetchone()
+            # Take the revision lock before source locks, including the FK insert.
+            row = db.execute("SELECT snapshot,refs FROM revisions WHERE id=%s FOR SHARE",
+                             (rev,)).fetchone()
             if not row:
                 return reject(404, "NOT_FOUND")
             check_refs(db, row[1])
