@@ -1,5 +1,41 @@
 # E01 从 B1 决策到成片
 
+## 第三轮联调
+
+按 [隔离环境](../README.md) 配置 $py、FP_FONT 及 FFmpeg。PowerShell 从 media-engine 根运行。仅生成十份素材时只需前两行，不依赖其他分支。输出目录必须不存在。完整回放额外读取 ai-director e1796b1 和 architecture 的 contracts/e01.json，所有产物均写到本机临时目录。
+
+```powershell
+$work = Join-Path $env:TEMP ("fp-m3-" + [guid]::NewGuid())
+& $py -B experiments/media-engine/e01/generate.py "$work/sources"
+$ai = '../ai-director/experiments/ai-director'
+& $py -B "$ai/director.py" "$work/b1" --inputs eval/inputs.jsonl
+& $py -B "$ai/clips.py" "$work/b1/B1.jsonl" "$work/b1/project.json"
+& $py -B experiments/media-engine/e01/replay.py "$work/sources" ../architecture/contracts/e01.json "$work/b1/project.json" "$work/evidence"
+& $py -B experiments/media-engine/test_worker.py
+```
+
+生成器按 eval/inputs.jsonl 的 E01 顺序 h c a g d i b f j e 写入 10 个 MOV，逐一解码检查 50 帧后才生成 manifest.json。sources 以逻辑源 ID 为键，包含 ref、digestRef（文件 SHA-256）、assetId（此处同逻辑 ID）、inUs、outUs、durationUs、text 和 toneHz。联调按 sourceId 查项目绑定，替换成实际 assetId，使用可信摘要，不按上传位置匹配。脚本用架构样例的乱序 ID 与实测摘要形成 evidence/bindings.json，未生成授权数据。
+
+| 版本 | 源帧段（含两端，按播放顺序） | 视频帧 | 单声道采样 |
+|---|---|---:|---:|
+| r1 | a、j、g、d、h、i 各 0–49 | 300 | 576000 |
+| r2 | a 25–49，j、g、d、h、i 各 0–49 | 275 | 528000 |
+
+手动编辑采用共享契约的 rippleDelete，删除 a 的源 [0,1000000) 微秒。回放加载 editedProject，未在媒体端实现命令系统。r2 中 j 从 1 秒开始，补充 d 位于 [5,7) 秒。逐帧条码与独立预期一致，230 个 100 ms 音频窗口的主频全部匹配。条码读取灰度帧 y=8，x=16+32i，i 从 0 到 9，亮度大于 128 记 1，低位在左。高四位 a=1 至 j=10，低六位是源帧序号。
+
+### 用真实请求复跑单个阶段
+
+evidence/r1 和 r2 内各有 project.json、render.request.jsonl、render.events.jsonl、render/video.mp4、verify.request.jsonl、verify.events.jsonl 和 frames.json。以下例子重放 r2 渲染。独立 verify 以渲染目录为输入，使用后端重算的成片摘要、计划时长和全新尝试目录。协议约束见 [worker 说明](../../../docs/media-engine/worker.md)。
+
+```powershell
+$attempt = New-Item -ItemType Directory -Path "$work/retry"
+Get-Content -Raw "$work/evidence/r2/render.request.jsonl" | & $py -B experiments/media-engine/worker.py --inputs "$work/sources" --attempt $attempt.FullName
+```
+
+两版实测均用独立进程完成 render 和 verify。另经 backend 的 processing.invoke 回放，四个终态与原始 JSONL 对应一致。反例将 g 引用改指试音 e，保留 g 的可信摘要，render 返回 DIGEST_MISMATCH，调用器拒绝。截半 r2 并重新计算文件摘要，verify 仍以 DECODE_FAILED 拒绝。若文件与摘要同时被错误绑定，通用解码无法识别语义错源，需后端复核绑定、授权与验证代次。本地回放没有写数据库，也未覆盖浏览器及真人素材。
+
+## 第二轮整段基线
+
 使用 [媒体实验环境](../README.md) 和 ai-director 工作区。仅使用仓库的合成文字。B1 由 3d5fba8 的 director.py 生成，clips.py 和 e01-sources.json 由 ai-director 提供。运行前确保该目录包含这三个文件。PowerShell 在 media-engine 仓库根目录执行。
 
 ```powershell

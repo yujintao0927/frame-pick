@@ -112,6 +112,23 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(out["durationUs"], 4000000)
         self.assertEqual([p.name for p in dest.iterdir()], ["video.mp4"])
 
+    def test_cut_and_invalid_ranges(self):
+        first = self.req["inputs"][0]
+        first.update(inUs=1000000, outUs=2000000)
+        _, rendered = self.call("render")
+        self.assertEqual(rendered["durationUs"], 1000000)
+        for begin, end in [
+            (1, 2000000),
+            (0, 2040000),
+            (0, 0),
+            (-40000, 2000000),
+            (False, 2000000),
+        ]:
+            first.update(inUs=begin, outUs=end)
+            self.call("render", "INVALID_INTERVAL")
+        first.pop("inUs")
+        self.call("render", "INVALID_INTERVAL")
+
     def test_rejections(self):
         self.call("render", "INVALID_ATTEMPT", self.inputs)
         self.req["limits"]["outputBytes"] = 100

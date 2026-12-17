@@ -12,6 +12,7 @@ from pathlib import Path
 
 from run import ENC, FF
 from streaming import digest, metadata, validate
+from timeline import tick
 
 
 class Rejected(Exception):
@@ -119,18 +120,30 @@ def process(req, ctx, root, attempt):
     args = []
     for path in files:
         args.extend(["-protocol_whitelist", "file", "-f", "mov", "-i", path])
-    if len(files) > 1:
-        pads = "".join(f"[{i}:v][{i}:a]" for i in range(len(files)))
-        args.extend(
-            [
-                "-filter_complex",
-                pads + f"concat=n={len(files)}:v=1:a=1[v][a]",
-                "-map",
-                "[v]",
-                "-map",
-                "[a]",
-            ]
+    filters = []
+    duration = 0
+    for i, (item, info) in enumerate(zip(entries, infos)):
+        require(("inUs" in item) == ("outUs" in item), "INVALID_INTERVAL")
+        begin, end = item.get("inUs", 0), item.get("outUs", info["durationUs"])
+        require(
+            type(begin) is int
+            and type(end) is int
+            and 0 <= begin < end <= info["durationUs"]
+            and begin % 40000 == end % 40000 == 0,
+            "INVALID_INTERVAL",
         )
+        tb = info["streams"][0]["timeBase"]
+        base = Fraction(tb["num"], tb["den"])
+        filters.append(
+            f"[{i}:v]trim=start_pts={tick(begin, base)}:end_pts={tick(end, base)},setpts=PTS-STARTPTS[v{i}]"
+        )
+        filters.append(
+            f"[{i}:a]atrim=start_sample={tick(begin, '1/48000')}:end_sample={tick(end, '1/48000')},asetpts=PTS-STARTPTS[a{i}]"
+        )
+        duration += end - begin
+    pads = "".join(f"[v{i}][a{i}]" for i in range(len(files)))
+    filters.append(pads + f"concat=n={len(files)}:v=1:a=1[v][a]")
+    args.extend(["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]"])
     target = Path("video.mp4")
     cmd = [flag for flag in FF if flag != "-y"] + [
         "-n",
@@ -151,7 +164,6 @@ def process(req, ctx, root, attempt):
         target.unlink()
         raise Rejected("OUTPUT_LIMIT")
     require(result.returncode == 0, "RENDER_FAILED")
-    duration = sum(i["durationUs"] for i in infos)
     require(
         metadata(target, timeout=remaining())["durationUs"] == duration,
         "TIMELINE_MISMATCH",
@@ -198,7 +210,7 @@ def main():
             ctx,
             type="result",
             assetIds=ids,
-            engineVersion="synthetic-1",
+            engineVersion="synthetic-2",
             warnings=[],
             **output,
         )

@@ -46,13 +46,41 @@ def pictures(key, text):
         yield im.tobytes()
 
 
-def readback():
+def generate_source(path, key, text):
+    encode(
+        str(path),
+        [
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            "320x180",
+            "-r",
+            "25",
+            "-i",
+            "-",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=f={30 * (ord(key) - 96) + 300}:r=48000:d=2",
+            "-vf",
+            "setsar=1",
+            *ENC,
+            "-c:a",
+            "pcm_s16le",
+        ],
+        pictures(key, text),
+    )
+
+
+def readback(path="e01.mp4"):
     frames = []
     with subprocess.Popen(
         FF
         + [
             "-i",
-            "e01.mp4",
+            path,
             "-an",
             "-fps_mode",
             "passthrough",
@@ -114,31 +142,7 @@ def render(sources, b1, project):
                 "inUs": 0,
                 "outUs": 2000000,
             }
-            encode(
-                key + ".mov",
-                [
-                    "-f",
-                    "rawvideo",
-                    "-pix_fmt",
-                    "rgb24",
-                    "-s",
-                    "320x180",
-                    "-r",
-                    "25",
-                    "-i",
-                    "-",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    f"sine=f={30 * (ord(key) - 96) + 300}:r=48000:d=2",
-                    "-vf",
-                    "setsar=1",
-                    *ENC,
-                    "-c:a",
-                    "pcm_s16le",
-                ],
-                pictures(key, text),
-            )
+            generate_source(work / (key + ".mov"), key, text)
         Path("clips.txt").write_text(
             "".join(f"file {c['assetId']}.mov\n" for c in clips), encoding="ascii"
         )
