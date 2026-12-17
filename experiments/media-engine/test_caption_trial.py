@@ -234,6 +234,25 @@ def check_report(report, out, requested, base_file_before):
         assert (run["frames"], run["samples"]) == (275, 528000)
         assert run["sha256"] == expected["sha256"]
         assert digest(out / run["file"]) == expected["sha256"]
+        receipt = json.loads((out / f"{rev}-receipt.json").read_text(encoding="utf8"))
+        fields = ("revision", "baseVideoRevision", "jobId", "planId", "profileRef",
+                  "mediaCase", "displayText", "lines", "observedFrames", "pcmSHA256",
+                  "sourceArtifactId")
+        job = requested[rev]["jobId"]
+        checksum = expected["sha256"]
+        assert receipt == {
+            **{key: requested[rev][key] for key in fields},
+            "result": {
+                "jobId": job, "artifactId": job, "revision": rev, "baseRevision": rev,
+                "planId": expected["planId"], "profileRef": PROFILE["profileRef"],
+                "seq": 1, "state": "succeeded", "stage": "verify", "sha256": checksum,
+            },
+            "download": {
+                "artifactId": job, "X-Revision": rev,
+                "ETag": f'"{checksum}"', "sha256": checksum,
+            },
+        }
+        assert type(receipt["result"]["seq"]) is int
         assert run["minIoU"] >= 0.90
         assert run["glyphCount"] == 62
         assert run["minGlyphCoverage"] >= 0.90
@@ -267,6 +286,27 @@ def check_fingerprints():
 
 
 def check_negative(evidence, root):
+    handoff, requests = make_handoff(root / "bad-metadata", evidence)
+    for key, value, reason in (
+        ("schemaVersion", True, "INVALID_SCHEMA"),
+        ("schemaVersion", 2, "INVALID_SCHEMA"),
+        ("projectId", "other", "PROJECT_MISMATCH"),
+        ("simulated", 1, "SCOPE_MISMATCH"),
+        ("reviewOnly", False, "SCOPE_MISMATCH"),
+        ("baseVideo", "other.mp4", "INVALID_BASE_VIDEO"),
+        ("sourceArtifactId", "different", "BASE_ID_MISMATCH"),
+        ("jobId", requests["r2"]["jobId"], "DUPLICATE_JOB_ID"),
+    ):
+        changed = dict(requests["r3"], **{key: value})
+        (handoff / "r3.json").write_text(json.dumps(changed), encoding="utf8")
+        out = root / "bad-metadata-out"
+        proc = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), str(handoff), str(out)],
+            cwd=ROOT, capture_output=True, text=True, timeout=60,
+        )
+        assert proc.returncode != 0 and reason in proc.stderr, proc.stderr
+        assert not out.exists()
+
     # Wrong planId is rejected before any render.
     handoff, requests = make_handoff(root / "bad-plan", evidence)
     requests["r3"]["planId"] = "0" * 64
@@ -390,7 +430,7 @@ def main():
         print("real backend handoff", real["sourceArtifactId"], flush=True)
     # 4. Failure cases keep the output directory untouched.
     check_negative(evidence, work / "negative")
-    print("rejected tampered plan, base, missing version and caption anchor", flush=True)
+    print("rejected invalid metadata, plan, base, missing version and caption anchor", flush=True)
     print(work, flush=True)
 
 

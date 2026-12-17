@@ -46,6 +46,20 @@ BASE_FIXED = {
 
 REFERENCE_KEYS = ("id", "clipId", "transcriptRef", "wordIds", "displayText", "styleRef")
 WORD_KEYS = ("id", "transcriptRef", "begin", "end", "text")
+RECEIPT_KEYS = (
+    "revision",
+    "baseVideoRevision",
+    "jobId",
+    "planId",
+    "profileRef",
+    "mediaCase",
+    "displayText",
+    "lines",
+    "observedFrames",
+    "pcmSHA256",
+    "sourceArtifactId",
+    "result",
+)
 
 
 class Rejected(Exception):
@@ -198,6 +212,15 @@ def load_single(path, revision):
     except (OSError, ValueError) as exc:
         raise Rejected("INVALID_JSON") from exc
     require(isinstance(data, dict), "INVALID_JSON")
+    if "schemaVersion" in data:
+        require(type(data["schemaVersion"]) is int and data["schemaVersion"] == 1, "INVALID_SCHEMA")
+    if "projectId" in data:
+        same(data["projectId"], PROJECT_ID, "PROJECT_MISMATCH")
+    for key in ("simulated", "reviewOnly"):
+        if key in data:
+            require(data[key] is True, "SCOPE_MISMATCH")
+    if "baseVideo" in data:
+        same(data["baseVideo"], "base.mp4", "INVALID_BASE_VIDEO")
     if "revision" in data:
         same(data["revision"], revision, "REVISION_MISMATCH")
     for key in ("project", "base", "profile", "words", "references"):
@@ -446,6 +469,46 @@ def inspect_output(media_file, request, base, masks):
     }
 
 
+def build_receipt(request, result):
+    """Build the standalone offline receipt accepted by backend trial.verify."""
+    revision = request["revision"]
+    job_id = request["jobId"]
+    checksum = result["sha256"]
+    receipt = {
+        "revision": revision,
+        "baseVideoRevision": "r2",
+        "jobId": job_id,
+        "planId": request["planId"],
+        "profileRef": PROFILE["profileRef"],
+        "mediaCase": result["mediaCase"],
+        "displayText": result["displayText"],
+        "lines": result["lines"],
+        "observedFrames": result["observedFrames"],
+        "pcmSHA256": result["pcmSHA256"],
+        "sourceArtifactId": request["sourceArtifactId"],
+        "result": {
+            "jobId": job_id,
+            "revision": revision,
+            "baseRevision": revision,
+            "planId": request["planId"],
+            "profileRef": PROFILE["profileRef"],
+            "seq": 1,
+            "state": "succeeded",
+            "stage": "verify",
+            "artifactId": job_id,
+            "sha256": checksum,
+        },
+        "download": {
+            "artifactId": job_id,
+            "X-Revision": revision,
+            "ETag": '"' + checksum + '"',
+            "sha256": checksum,
+        },
+    }
+    require(tuple(k for k in receipt if k != "download") == RECEIPT_KEYS, "INVALID_RECEIPT")
+    return receipt
+
+
 def run(handoff, out, base_path=None, font_arg=None):
     handoff = Path(handoff).resolve()
     out = Path(out).resolve()
@@ -529,6 +592,11 @@ def run(handoff, out, base_path=None, font_arg=None):
             "planIdsDistinct": len({results[rev]["planId"] for rev in REPORT_ORDER}) == 3,
         },
     }
+    for rev in REPORT_ORDER:
+        receipt = build_receipt(requests[rev], results[rev])
+        (out / f"{rev}-receipt.json").write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
+        )
     (out / "report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
     )

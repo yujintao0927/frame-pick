@@ -37,7 +37,7 @@
 按[媒体环境](../../experiments/media-engine/README.md)准备 Python 3.10、FFmpeg/ffprobe 9.1、NumPy、Pillow、psutil 和指定字体。设置 `$py`、`$env:FP_FONT` 与 FFmpeg PATH 后，在 media-engine 根目录执行：
 
 ```powershell
-# 合成对照 + 模拟后端交接 + 四个预期拒绝；脚本打印本次临时目录
+# 合成对照、模拟后端交接和预期拒绝；脚本打印本次临时目录
 & $py -B experiments/media-engine/test_caption_trial.py "$work/evidence"
 
 # 直接读取后端交接目录并生成三份样片；不传输出目录则新建并打印临时目录
@@ -50,4 +50,29 @@ New-Item -ItemType Directory -Path $out | Out-Null
 
 输出目录含 `report.json`、共享底板 `mock.png`、每版 7 张字幕叠加图，以及三份 `$jobId-export.mp4` 样片。`report.json` 的 `runs` 每项保留 `binding`、`planId`、`jobId`、`sourceArtifactId`、`displayText`、`lines`、`expectedFrames`、`observedFrames`、`pcmSHA256`、`sha256`、`file`、`minIoU`、`changedPixelsMatch`、`oldChangedPixelsMatch`、`newChangedPixelsMatch`、`glyphCount`、`minGlyphCoverage`、`weakest` 和全部 62 个字符的 `glyphs`，可直接交 architecture 复算 `planId` 并逐字验收。
 
-测试同时固定核对 `worker.py`、`run.py`、`streaming.py`、`timeline.py` 四份 worker 指纹未变。当前只覆盖合成 E01 与模拟词时，未验证真实转录、OCR、任意字体、HTTP 服务或正式发布链路；真实后端交接待 backend 提供 `trial.publish` 后按同一命令复跑。
+## 单版紧凑回执
+
+后端输入提供的 `schemaVersion`、`projectId`、`simulated`、`reviewOnly`、`baseVideo` 必须分别为整数 1、`synthetic-E01`、布尔真、布尔真和 `base.mp4`。这些字段允许旧输入省略。三版均验收通过后，另外输出 `r2-receipt.json`、`r3-receipt.json`、`r4-receipt.json`。每版保留 11 个绑定与观测字段、`result` 和 `download`。其中 `result.baseRevision` 跟随目标版本，`baseVideoRevision` 固定为 r2。下载头为离线校验值，不代表已发布。
+
+用后端环境的 Python 和支持紧凑回执的 `trial.py` 逐版复算文件摘要，设置 `FP_TRIAL_CONTRACTS` 指向对应的离线 contracts 目录。
+
+```powershell
+foreach ($rev in 'r4','r3','r2') {
+    $job = (Get-Content "$handoff/$rev.json" -Raw -Encoding utf8 | ConvertFrom-Json).jobId
+    & $backendPy -B $trial verify "$handoff/$rev.json" "$out/$rev-receipt.json" --video "$out/$job-export.mp4"
+    if ($LASTEXITCODE) { throw "verify failed $rev" }
+}
+```
+
+本机两组后端合成交接均通过三版联验。用 r2 回执冒充同摘要 r4、跨组替换 r2 回执、给 r3 传 r2 视频、篡改 ETag、用布尔值替换序号、增加未知字段均被拒绝。媒体测试另核对 `worker.py`、`run.py`、`streaming.py`、`timeline.py` 四份指纹。仅覆盖合成 E01 与模拟词时，未验证真实转录、OCR、任意字体、HTTP 服务或正式发布链路。
+
+## E01 并行读回复核
+
+针对前端 `9da4ac4` 的 api-audit 第 4 节，在 Windows、FFmpeg 9.1 下对同一条 2 秒 E01 合成源分别单跑和双路同步跑一次。每路依次调用 `render.generate_source` 和 `render.readback`，两阶段分别同步起跑，按任务、尝试及阶段捕获 stderr 和退出码。约每 2 ms 采样子进程线程数，用 GetPerformanceInfo 的提交上限减已提交量计算系统余量。
+
+| 路数 | FFmpeg 进程峰值 | 生成线程合计峰值 | 读回线程合计峰值 | 系统提交余量最低 MiB |
+|---|---:|---:|---:|---:|
+| 1 | 1 | 42 | 87 | 5287 |
+| 2 | 2 | 84 | 174 | 5203 |
+
+六次 FFmpeg 调用均退出 0、stderr 为空，三份 MOV 摘要相同，每份 50 帧条码均正确。未复现资源不足。未模拟完整服务与十源混跑，无法判定 U、V 是否同因。保留原线程参数和校验。
