@@ -1,4 +1,5 @@
 """Offline E01 evidence only. No original bytes or permissions are issued by locate()."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import secrets
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+import psycopg
 from psycopg.rows import dict_row
 import pytest
 
@@ -53,8 +55,11 @@ def ledger(db):
             db.execute("SELECT count(*) FROM processing").fetchone())
 
 
-@pytest.fixture(scope="module")
-def imported():
+@contextmanager
+def isolated_import():
+    """One disposable cluster per run. Only the captured test DSN accepts committed faults."""
+    if not __debug__:
+        raise RuntimeError("Run the offline checks with assertions enabled")
     if not os.getenv("FP_E01_SOURCES"):
         pytest.skip("requires local synthetic E01 MOVs")
     import serve
@@ -68,7 +73,8 @@ def imported():
     token = secrets.token_hex(24)
     with database() as dsn, pytest.MonkeyPatch.context() as patch:
         patch.setenv("FP_EXPERIMENT_DB", dsn)
-        patch.setattr(serve.app.state, "manifest", sources, raising=False)
+        # Starlette stores dynamic attributes in this mapping. Restore any outer fixture.
+        patch.setitem(serve.app.state._state, "manifest", sources)
         with connect() as db:
             db.execute((HERE / "e01.sql").read_text(encoding="utf8"))
             db.execute("INSERT INTO sessions VALUES (%s,'alice')", (digest(token.encode()),))
@@ -91,9 +97,27 @@ def imported():
             before = ledger(db)
             assert [r[0] for r in before[0]] == ["r1", "r2", "r3", "r4"]
             assert len(before[1]) == 10 and before[2:] == ((0,), (0,))
-        yield assets, inputs
+
+        def change(action):
+            statements = {
+                "revoke-j": "UPDATE sources SET can_read=false WHERE source='j' AND can_read",
+                "renew-j": ("UPDATE sources SET can_read=true,version=version+1 "
+                            "WHERE source='j' AND NOT can_read"),
+                "reverify-a": ("UPDATE assets SET epoch=epoch+1 WHERE upload="
+                               "(SELECT upload FROM sources WHERE source='a')"),
+            }
+            with psycopg.connect(dsn) as writer:
+                assert writer.execute(statements[action]).rowcount == 1
+
+        yield assets, inputs, change
         with connect() as db:
             assert ledger(db) == before
+
+
+@pytest.fixture(scope="module")
+def imported():
+    with isolated_import() as (assets, inputs, _):
+        yield assets, inputs
 
 
 def locate(db, revision, source, asset, instance, span=None):
@@ -192,6 +216,8 @@ def test_versioned_location(imported):
 
 
 def project_span(db, assets, begin, end):
+    if type(begin) is not int or type(end) is not int or not 0 <= begin < end:
+        raise Refused("RANGE")
     snapshot, = db.execute("SELECT snapshot FROM revisions WHERE id='r2'").fetchone()
     pieces = []
     for clip in snapshot["clips"]:
@@ -202,7 +228,16 @@ def project_span(db, assets, begin, end):
             key = clip["assetId"]
             pieces.append(locate(db, "r2", key, assets[key], clip["id"],
                                  (left + offset, right + offset)))
+    if sum(right - left for left, right in pieces) != end - begin:
+        raise Refused("RANGE")
     return pieces
+
+
+def fresh_span(assets, begin, end):
+    """Re-evaluate every covered instance in a new snapshot, including on cache hits."""
+    with connect() as db:
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        return project_span(db, assets, begin, end)
 
 
 @pytest.mark.parametrize("revoked", ["a", "j"])
@@ -217,10 +252,7 @@ def test_r2_join_coverage(imported, revoked):
             project_span(db, assets, 800_000, 1_200_000)
 
 
-def test_post_decode_recheck(imported):
-    assets, _ = imported
-    seam = (800_000, 1_200_000)
-    expected = [(800_000, 1_000_000), (1_000_000, 1_200_000)]
+def decode_seam(assets, seam, expected):
     for source in ("a", "j"):
         with connect() as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -232,12 +264,51 @@ def test_post_decode_recheck(imported):
         # The existing verifier decodes synthetic MOVs to a null sink, never a playback file.
         assert worker.probe(original, False, full=True) is None
         del original
-    # A fresh snapshot is essential. Inject the change only in this rollback transaction.
-    with connect() as db, db.transaction(force_rollback=True):
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        assert db.execute("UPDATE sources SET can_read=false WHERE source='a'").rowcount == 1
+
+
+def test_post_decode_recheck():
+    left, right = (800_000, 1_000_000), (1_000_000, 1_200_000)
+    seam = (left[0], right[1])
+    expected = [left, right]
+    # Dedicated cluster: committed changes cannot leak into other tests.
+    with isolated_import() as (assets, _, change), connect() as old:
+        old.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert project_span(old, assets, *seam) == expected
+        decode_seam(assets, seam, expected)
+        delivered = []
+
+        def deliver():
+            pieces = fresh_span(assets, *seam)
+            assert pieces == expected
+            delivered.append(pieces)
+
+        deliver()
+        assert delivered == [expected]
+
+        def reject_delivery(reason):
+            # The original transaction still sees the preflight grant after the writer commits.
+            assert project_span(old, assets, *seam) == expected
+            with pytest.raises(Refused, match="^" + reason + "$"):
+                deliver()
+            assert delivered == [expected]
+
+        change("revoke-j")
+        reject_delivery("ACCESS")
+        assert fresh_span(assets, *left) == [left]
         with pytest.raises(Refused, match="^ACCESS$"):
-            project_span(db, assets, *seam)
+            fresh_span(assets, *right)
+
+        change("renew-j")
+        reject_delivery("SOURCE_CHANGED")
+        assert fresh_span(assets, *left) == [left]
+        with pytest.raises(Refused, match="^SOURCE_CHANGED$"):
+            fresh_span(assets, *right)
+
+        change("reverify-a")
+        reject_delivery("SOURCE_CHANGED")
+        for side in (left, right):
+            with pytest.raises(Refused, match="^SOURCE_CHANGED$"):
+                fresh_span(assets, *side)
 
 
 @pytest.mark.parametrize("change,local_error,render_error", [
