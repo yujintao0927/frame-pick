@@ -8,6 +8,7 @@ import {watchExport,type ExportView} from './monitor.ts'
 import {captionAt,captionPlan,correction,frameUs,originalPdf} from './captions.ts'
 import {canInstall,canRender,captionChange,checkReceipt,conflictReason,type Receipt} from './history.ts'
 import './studio.css'
+import {TrialPreview} from './TrialPreview.tsx'
 
 type Local = {captions:Record<string,string>,pictures:Record<string,boolean>,locked:boolean,corrected:boolean}
 const initial:Local={captions:{},pictures:{},locked:false,corrected:false}
@@ -338,7 +339,7 @@ function Studio(){
         <strong>已保存的字幕 · {project.revision}</strong>
         <p className="saved-text">{project.caption.displayText}</p>
         <p>模拟原话　{originalPdf}</p>
-        <p>此版本只有字幕快照，没有可播放或下载的新成片。</p>
+        <p>此版本仅保存字幕快照，没有普通导出成片。</p>
         <div className="tools">
           {project.revision==='r3'&&<button className="undo-caption" disabled={busy}
             onClick={()=>run(()=>writeCaption(project))}>撤销已保存的纠错</button>}
@@ -416,6 +417,7 @@ function Studio(){
         {project.clips.map(c=><button key={c.id} style={{flexGrow:c.outUs-c.inUs}} onClick={()=>seek(c.id)}>{track} {c.id}</button>)}
       </div>)}
       </>}
+      {project.revision==='r4'&&<TrialPreview mode={mode}/>}
       <details><summary>联调记录</summary><pre>{JSON.stringify(evidence,null,2)}</pre></details>
     </>}
   </main>

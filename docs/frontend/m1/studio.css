@@ -24,6 +24,10 @@ code,a,[role=status]{color:var(--hot)}
 .work.mode1 aside{grid-row:1;grid-column:1}
 .work.mode2 section{width:min(100%,620px);margin:auto}
 .frame{position:relative;background:#000;aspect-ratio:16/9}
+.trial-player{position:relative;aspect-ratio:16/9;background:#000}
+.trial .work{margin-top:12px}
+.trial input{max-width:100%}
+.trial code{overflow-wrap:anywhere}
 video{display:block;width:100%;height:100%;position:absolute;color-scheme:dark}
 .picture,.subtitle{position:absolute;pointer-events:none;background:#ffedac;color:#151714;padding:6px 12px;top:20%;left:10%}
 .subtitle{background:#000c;color:white;top:auto;bottom:26%;max-width:80%;overflow-wrap:anywhere}

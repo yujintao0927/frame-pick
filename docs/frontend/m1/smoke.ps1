@@ -5,9 +5,11 @@ param(
     [int]$Port = 18764,
     [switch]$Recovery,
     [switch]$History,
-    [switch]$Cancel
+    [switch]$Cancel,
+    [switch]$Trial
 )
 $ErrorActionPreference = 'Stop'
+if ($Trial -and !$History) { throw 'Trial requires -History' }
 if ($Recovery -and $Cancel) { throw 'Use separate fresh instances for cancellation and recovery' }
 $cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
 $url = "http://127.0.0.1:$Port/e01.html"
@@ -78,6 +80,7 @@ if ($puts -ne 39) { throw "Expected 39 remaining PUTs, saw $puts" }
 if ($Recovery) {
     . "$PSScriptRoot/recovery-check.ps1"
     if ($History) { . "$PSScriptRoot/history-check.ps1" }
+    if ($Trial) { . "$PSScriptRoot/trial-check.ps1" }
     return
 }
 Select-E01Control 'button.primary'
@@ -104,3 +107,4 @@ foreach ($version in $record.artifacts) {
 Write-Output "E01 PASS. Evidence directory $Output. Orca tab $page"
 if ($Cancel) { . "$PSScriptRoot/cancel-check.ps1" }
 if ($History) { . "$PSScriptRoot/history-check.ps1" }
+if ($Trial) { . "$PSScriptRoot/trial-check.ps1" }
