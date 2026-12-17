@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import e01_checks
 import numpy as np
 from streaming import digest
-from test_playback_access import Position, read_context, validate_position
+from test_playback_access import CONTRACT, Position, read_context, validate_position
 from test_source_context import check, decode, load
 from timeline import US, tick
 
@@ -21,6 +21,8 @@ CHANGES = ("a", "j", "switch", "permissionVersion", "verificationEpoch", "rebind
 
 
 def request(project, ids, grants, interval):
+    if project.get("projectId") != CONTRACT["project"]["projectId"]:
+        raise ValueError("PROJECT")
     start, stop = interval
     parts = []
     for c in project["clips"]:
@@ -40,8 +42,11 @@ def request(project, ids, grants, interval):
     return tuple(parts)
 
 
-def attempt(root, scratch, state, parts, cache, hook, deliver, reads):
+def attempt(root, scratch, state, parts, cache, hook, deliver, reads, *, fresh=None):
     def recheck():
+        if fresh is not None:
+            fresh(parts)
+            return
         for p in parts:
             validate_position(p, state["selected"], state["ids"],
                               state["grants"].get(p.asset), (0, 2 * US))
@@ -74,7 +79,7 @@ def attempt(root, scratch, state, parts, cache, hook, deliver, reads):
                 with np.load(pending, allow_pickle=False) as data:
                     result = data["pcm"], data["codes"]
         recheck()
-    except ValueError:
+    except Exception:
         cache.pop(parts, None)
         raise
     cache[parts] = result
@@ -116,6 +121,15 @@ def run(root, scratch):
         return request(r2, ids, grants, span)
 
     both = plan(BOTH)
+    for key in ("permissionVersion", "verificationEpoch"):
+        changed = deepcopy(initial)
+        change(changed, key)
+        rebuilt = request(r2, ids, changed["grants"], BOTH)
+        reads, deliver = [], Mock()
+        with check.assertRaisesRegex(ValueError, "^SOURCE_CHANGED$"):
+            attempt(root, scratch, changed, rebuilt, {}, lambda event: None, deliver, reads)
+        assert not reads
+        deliver.assert_not_called()
     assert [(p.source, p.asset, p.span) for p in both] == [
         ("a", "db-13", (1800000, 2000000)), ("j", "db-76", (0, 200000))]
     assert plan(LEFT) == both[:1] and plan(RIGHT) == both[1:]

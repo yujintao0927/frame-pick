@@ -13,6 +13,10 @@ from streaming import digest
 from test_source_context import check, decode, load, locate
 from timeline import Clip, US
 
+CONTRACT = load(Path(e01_checks.__file__).with_name("e01.json"))
+e01_checks.check_e01(CONTRACT)
+SAVED = {r["assetId"]: (r["permissionVersion"], r["verificationEpoch"]) for r in CONTRACT["saved"]}
+
 
 @dataclass(frozen=True)
 class Position:
@@ -27,6 +31,8 @@ class Position:
 
 
 def validate_position(position, project, ids, grant, window):
+    if project.get("projectId") != CONTRACT["project"]["projectId"]:
+        raise ValueError("PROJECT")
     if not grant or grant.get("canRead") is not True or grant.get("assetId") != position.asset:
         raise ValueError("ACCESS")
     versions = (position.permission, position.epoch, grant.get("permissionVersion"),
@@ -43,6 +49,8 @@ def validate_position(position, project, ids, grant, window):
         raise ValueError("ACCESS")
     if ids.get(position.source) != position.asset:
         raise ValueError("BINDING")
+    if SAVED.get(position.asset) != (position.permission, position.epoch):
+        raise ValueError("SOURCE_CHANGED")
     clips = [Clip(c["id"], c["assetId"], c["inUs"], c["outUs"], c["startUs"])
              for c in project["clips"]]
     mapped = locate(clips, {position.asset: position.source}, position.source,
@@ -83,8 +91,7 @@ def read_context(root, source, span, before_open):
 def main(root):
     if not __debug__ or not sys.dont_write_bytecode:
         raise ValueError("Run with -B and assertions enabled")
-    contract = load(Path(e01_checks.__file__).with_name("e01.json"))
-    e01_checks.check_e01(contract)
+    contract = CONTRACT
     r1, r2 = contract["project"], contract["editedProject"]
     for project in (r1, r2):
         assert load(root / "evidence" / project["revision"] / "project.json") == project
@@ -114,18 +121,23 @@ def main(root):
         ("float-permission", valid, dict(grant, permissionVersion=float(old.permission)), full, "STALE"),
         ("unusable", valid, dict(grant, verification=dict(grant["verification"], usable=False)), full, "ACCESS"),
         ("permission", valid, renewed, narrow, "STALE"),
+        ("rebuilt", refreshed, renewed, narrow, "SOURCE_CHANGED"),
+        ("rebuilt-epoch", replace(valid, epoch=old.epoch + 1),
+         dict(grant, verificationEpoch=old.epoch + 1), full, "SOURCE_CHANGED"),
         ("epoch", valid, dict(grant, verificationEpoch=old.epoch + 1), full, "STALE"),
         ("missing", replace(now, source="f", asset=ids["f"], instance="f"), grants.get(ids["f"]), full, "ACCESS"),
         ("wrong-source", replace(now, source="j"), grant, full, "BINDING"),
     ]
     read = Mock()
     with patch("io.open") as opened, patch("builtins.open") as builtin, patch("subprocess.Popen") as spawned:
+        with check.assertRaisesRegex(ValueError, "^PROJECT$"):
+            play(valid, dict(r2, projectId="other"), ids, grant, full, read)
         for label, cached, current, window, reason in denied:
             with check.assertRaisesRegex(ValueError, "^" + reason + "$", msg=label):
                 play(cached, r2, ids, current, window, read)
             for spy in (read, opened, builtin, spawned):
                 spy.assert_not_called()
-    print("denied before media I/O:", len(denied), "reads=0 opens=0 processes=0")
+    print("denied before media I/O:", len(denied) + 1, "reads=0 opens=0 processes=0")
 
     revoked = dict(grant)
 
@@ -149,7 +161,7 @@ def main(root):
         (r1, previous, grant, full, 57600, 76800),
         (r2, now, grant, full, 48000, 96000),
         (r2, valid, grant, narrow, 57600, 76800),
-        (r2, refreshed, renewed, narrow, 57600, 76800),
+        (r2, valid, grant, full, 57600, 76800),
     ):
         def recheck():
             validate_position(position, project, ids, current, window)
