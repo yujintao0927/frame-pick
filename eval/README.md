@@ -2,6 +2,8 @@
 
 ## 运行与对接
 
+FP02/03 [局部人工复核独立验收](../docs/evaluation/manual.md) 用 `python -B -X utf8 eval/manual_check.py` 单独运行。依赖本地 Git 对象和支持 TypeScript 类型擦除的 Node，包含前端与 AI 只读示例对照。
+
 FP02/03 的 [44b3e2d 独立语义对照](../docs/evaluation/semantics.md) 使用 `python -B -X utf8 eval/semantics_eval.py --public` 复跑 E、R 原序。独立合成套件用 `--frozen`，旧封存套件由 main 单独使用 `--sealed`，两者均需预先记录的清单摘要。
 
 第三轮 E01 原版、剪短版的独立解码、前后端证据与故障注入见 [M1 联调验收](../docs/evaluation/e01.md)。以下命令只评文字片段。
