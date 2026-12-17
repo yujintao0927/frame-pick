@@ -1,0 +1,8 @@
+{"id":"retake","keep":["note"],"oneOf":[["take-last","take-first"]],"reason":"同一步任选一遍，另保留分工补充。"}
+{"id":"list-scope","review":[["family","both"]],"reason":"两种联系人范围不同，无证据选择。"}
+{"id":"negative-chain","review":[["pause","yes","no"]],"reason":"同一未核实规定的截断句和两种相反陈述作为一组核对。"}
+{"id":"supplement","keep":["step","note"],"before":[["step","note"]],"reason":"重来是按钮文案，补充中的禁止操作必须保留。"}
+{"id":"fact-tail","keep":["intro"],"review":[["early","late"]],"reason":"口头停顿不能作为撤回总数的依据。"}
+{"id":"different-jobs","keep":["count","fix"],"reason":"本期明确要求分岗位保留两句，不推断第一句已被撤回。"}
+{"id":"repeat","keep":["first","again"],"reason":"保留强调，顺序跟随该次输入。"}
+{"id":"plain-cut","keep":["full"],"drop":["partial"],"reason":"只留完整句。"}

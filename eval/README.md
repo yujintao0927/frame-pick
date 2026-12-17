@@ -4,6 +4,8 @@
 
 第三轮 E01 原版、剪短版的独立解码、前后端证据与故障注入见 [M1 联调验收](../docs/evaluation/e01.md)。以下命令只评文字片段。
 
+FP02/03 的 B1 与 guarded 对照见[乱序、误删与待核代价](../docs/evaluation/semantic.md)。本地已有算法提交 `3b9d8f5` 时，用 `python -B -X utf8 eval/semantic.py` 复跑公开部分。
+
 仓库根目录，Python 3.10+，仅标准库。每个方案交一个 UTF-8 JSONL，生成进程只能看到对应 inputs。公开开发集 E 与固定公开回归集 R 分开运行。
 
 ```sh
