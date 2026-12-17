@@ -4,9 +4,11 @@
 
 第三轮 E01 原版、剪短版的独立解码、前后端证据与故障注入见 [M1 联调验收](../docs/evaluation/e01.md)。以下命令只评文字片段。
 
-FP02/03 的 B1 与 guarded 对照见[乱序、误删与待核代价](../docs/evaluation/semantic.md)。本地已有算法提交 `3b9d8f5` 时，用 `python -B -X utf8 eval/semantic.py` 复跑公开部分。
+FP02/03 的 B1 与 guarded 对照见[乱序、误删与待核代价](../docs/evaluation/semantic.md)。本地已有算法提交 `3b9d8f5` 时，用 `python -B -X utf8 eval/semantic.py` 复跑公开部分；追加 `--sequence` 可独立核对 `e4dd26a` 的固定选段排序，脚本会补读 `6caf0f4` 并并列 B1、guarded、polarity 三路基线。私有封存对照只在本机用 `--sealed <目录> --sha256 <清单摘要> --sequence` 运行。
 
 FP04 的模拟字幕、保存回执丢失、撤销与固定版本回查见[字幕独立验收](../docs/evaluation/captions.md)。
+
+FP08 的 T08 九任务登记计数、失败不覆盖旧成片和回执副本见[T08 独立复核](../docs/evaluation/t08.md)。公开证据目录可运行 `python -B -X utf8 eval/e01_check.py t08 <证据目录> --sources <源目录>`。
 
 仓库根目录，Python 3.10+，仅标准库。每个方案交一个 UTF-8 JSONL，生成进程只能看到对应 inputs。公开开发集 E 与固定公开回归集 R 分开运行。
 

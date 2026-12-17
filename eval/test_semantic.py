@@ -56,6 +56,19 @@ class PairedReplay(unittest.TestCase):
         self.assertTrue(group["split"] and group["orderChanged"])
         self.assertFalse(group["met"] or group["legalSwitch"])
 
+    def test_group_compares_all_variants(self):
+        roles = [list("abcd"), list("wxyz"), list("qrst")]
+        variants = [dict(id=str(i), roles=role) for i, role in enumerate(roles, 1)]
+        groups = [dict(slice="triple", variants=variants)]
+        inputs = {v["id"]: dict(segments=[[k, k] for k in v["roles"]]) for v in variants}
+        labels = {v["id"]: dict(id=v["id"], oneOf=[v["roles"][1:3]]) for v in variants}
+        rows = {"1": dict(order=["a", "b", "d"], drop=["c"], review=[]),
+                "2": dict(order=["w", "y", "z"], drop=["x"], review=[]),
+                "3": dict(order=["q", "t", "s"], drop=["r"], review=[])}
+        group, = semantic.grouped(score.report(inputs, labels, {}, rows), labels, groups)
+        self.assertTrue(group["orderChanged"] and group["legalSwitch"])
+        self.assertTrue(group["met"])
+
     def test_missing_or_duplicate_variant_invalidates_replay(self):
         inputs = {"i": dict(segments=[["a", "text"]])}
         plan = dict(id="i", input=["a"], B1={}, guarded={})

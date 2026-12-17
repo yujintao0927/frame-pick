@@ -80,3 +80,40 @@ E 原序待审包含四项画面复核和一次数字冲突。R 原序有一次�
 新增两行挂起都符合要求，但无争议上下文仍逆序。三方案均有 12 行逆序、整组满足 0/7。两种原序集、E 变序和已调试反例中，polarity 与 guarded 的候选摘要逐批相同。建议保留该项作为离线候选，下一次独立验收需补充新题。
 
 报告 beforePairs 按先后对分四类。任一端被挂起计 held，其他缺端计 missing，其余按实际位置计 forward 或 inverted。E 变序的 739 对中，B1 为 714 正序、25 逆序，另两方案均为 706 正序、8 逆序、25 因挂起不可检。不可检的对仍留在 before 分母，不能把减少的逆序数当成成功重排数。
+
+## 排序候选 e4dd26a · 固定选段的独立对照
+
+`python -B -X utf8 eval/semantic.py --sequence` 在公开 E、E-shuffled、R、debug 上追加 e4dd26a 的独立对照，同时启用第三路基线 polarity（`--sequence` 隐含 `--polarity`）。脚本从 Git 读取 e4dd26a 的 `experiments/ai-director` 固定树到新临时目录，只写入对应公开输入（不含标签、封存、历史反馈或评分结果），按 B1、guarded、polarity 分别运行 `sequence.py` 的 plan 与 audit。父进程先核对 `audit.before` 等于原基线 `order`、`plan` 等于输出，再核对排序前后 `order`、`drop`、`review` 的分区（`order`/`drop` 排序并规范化 `review` 组）完全未变；任一分区变化计入 `partitionChanged` 并在该批收尾时报错，避免用换入换出片段掩盖排序结果。冻结 `score.py` 保持原字节不变，所有结果仍由原 `score.report` 判分。
+
+### 原比较器的同状态盲区
+
+冻结的 `score.compare` 只检查状态等级下降、按错误类型计数的“新增错误”或 pending 条目变多；它不检查减少的错误，也不区分同类型错误对应的片段对是否变化。因此同状态改善会被漏记：两行同为 `fail`、`order` 错误从 2 条减为 1 条时 `changes` 与 `regressions` 均为空；同为 `fail` 且错误总数不变、错序对从 a-b 换成 b-c 时也不记录。`test_order_diff.py` 的 `test_error_removed_but_still_failing`、`test_same_error_count_can_hide_new_inversion` 分别固化这两种情况。
+
+`order_diff.py` 不改评分器，改为逐行独立比较：
+
+- **先后对状态**：沿用标签 `before` 对，按 `forward/inverted/held/missing` 计数。任一端进入 `review` 计 `held`；未进入播放列表且未挂起的端点计 `missing`。输出 `beforePairs`、`afterPairs` 及 `beforeRows/afterRows`（存在逆序的行）、`beforeHeldRows/afterHeldRows`（存在挂起不可检对的行）、`beforeMissingRows/afterMissingRows`（存在缺端对的行）。
+- **实际修正与新逆序**：仅当选择、`drop`、`review` 分区不变时计入 `fixed`（inverted→forward）、`new`（forward→inverted）、`remaining`（inverted→inverted）；分区变化由 `partitionChanged` 单列并报错，不计入修正。
+- **完整错误对象**：`addedErrors/removedErrors` 比较完整错误对象（含 `type`、`evidence`），不受错误类型计数掩盖。
+- **原比较器交叉核对**：保存原 `score.compare` 结果到 `comparator`，并在 `summary` 输出 `comparatorChanges/comparatorRegressions/comparatorChangedRows/comparatorRegressedRows`、`fixedSameStatusRows/fixedSameStatusMissed`、`newHiddenByCompare`，分别标记同状态修正被原比较器漏记、以及新逆序被漏记的行。
+- **审计不确定项**：`allUncertainRows/allUncertainPairs` 统计 `sequence.py --audit` 输出的全部不确定行/对；`uncertainRows/uncertainPairs` 统计其中属于标签 `before` 对的行/对，`delta["uncertain"]` 保留这些标签对列表。两者只作复核证据，不写回候选 `review`。
+
+### 公开结果
+
+2026-12-17，Python 3.10.11，超时 30 秒，零重试。表内“通过/待审/失败”与“正/逆/挂起/缺”均为排序前 → 排序后；不确定列为全部审计不确定行/对（括号内为属于标签 `before` 的未决对数）。
+
+| 公开输入 | 方法 | 行数 | 通过/待审/失败 | 先后对 正/逆/挂起/缺 | 修正/新逆序/仍逆序 | 顺序改动行 | 不确定 行/对 |
+|---|---|---:|---|---|---|---:|---|
+| E 原序 | B1、guarded、polarity 相同 | 10 | 5/5/0 → 5/5/0 | 7/0/0/0 → 7/0/0/0 | 0/0/0 | 0 | 1/3（2） |
+| R 原序 | B1、guarded、polarity 相同 | 5 | 4/1/0 → 4/1/0 | 8/0/0/0 → 8/0/0/0 | 0/0/0 | 0 | 5/10（8） |
+| E 非原序 | B1 | 200 | 177/1/22 → 178/1/21 | 714/25/0/0 → 715/24/0/0 | 1/0/24 | 2 | 23/69（46） |
+| E 非原序 | guarded、polarity 相同 | 200 | 177/1/22 → 177/1/22 | 706/8/25/0 → 706/8/25/0 | 0/0/8 | 0 | 11/33（22） |
+| debug | B1 | 28 | 11/0/17 → 11/0/17 | 2/0/0/2 → 2/0/0/2 | 0/0/0 | 0 | 14/14（2） |
+| debug | guarded、polarity 相同 | 28 | 10/14/4 → 10/14/4 | 2/0/2/0 → 2/0/2/0 | 0/0/0 | 0 | 2/2（2） |
+
+- E 非原序中 B1 仅改动两行：`E08/198` 把引述与反驳的逆序改为正序，`fail` 变 `pass`，计入 `fixed=1`；`E04/197` 调整了原数字与更正句的顺序，但标签无 `before` 对且仍因 `superseded_fact` 失败，不计为修正。guarded 与 polarity 在变序输入中原已挂起相关行，排序步骤未再改动，仍保留 8 个逆序对、13 行存在挂起对；该批次原有的 14 行额外待核来自选段基线，不是排序步骤新增。debug 的 B1 有 2 行存在缺端对，guarded 与 polarity 有 2 行存在挂起对。
+- 三路方法所有公开样本的 `partitionChanged` 均为 0，删除、挂起与选择集合未被排序改变；`newErrorRows`、`newHiddenByCompare` 均为 0，没有观察到新增逆序。原比较器在公开样本中仅记录 E 非原序 B1 的 `E08/198` 一处状态变化（`comparatorChanges=1`、`comparatorRegressions=0`），其余批次均为 0；公开样本没有同状态修正行（`fixedSameStatusRows=0`、`fixedSameStatusMissed=0`），同状态盲区由上述单测覆盖，私有封存对照由 main 在本机运行时统计。
+- `E-shuffled` 三种方法的不确定行数 23/11/11 与算法组自行报告的公开复测一致；独立计数确认 E 非原序 B1 的 25 个原逆序中仅修正 1 对、仍逆序 24 对，另两方法的 8 个逆序全部仍逆序，不能把挂起行移出分母当成重排成功。
+
+### 受控分界线
+
+公开命令仅覆盖 E、E-shuffled、R、debug；以上结果均为公开合成样例，不能外推真实素材。私有封存对照仅由 main 在本机保存的封存目录运行，命令为 `python -B -X utf8 eval/semantic.py --sequence --sealed <本机封存目录> --sha256 <freeze.json 摘要>`；输出保留在本地证据目录的 `sealed-sequence/{B1,guarded,polarity}.json`，其中带上每组前/后角色顺序、状态和整组是否满足（`axes`），以及本节的独立计数字段。原文、答案、逐题记录和本机路径不入库。

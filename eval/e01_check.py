@@ -1,8 +1,10 @@
 """Independent, offline QC for the locked synthetic E01 r1/r2 pair."""
 import argparse
 import array
+import csv
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -12,6 +14,18 @@ from score import invalid, unique
 
 ORDER = "ajgdhi"
 TOTALS = {"r1": (300, 576000, 12000000), "r2": (275, 528000, 11000000)}
+T08_CASES = (
+    ("baseline", "r1", "succeeded", None, 200, True),
+    ("partial", "r1", "failed", "DIGEST_MISMATCH", 404, False),
+    ("render_failed", "r1", "failed", "MEDIA_FAILED", 404, False),
+    ("exit", "r1", "failed", "MISSING_OR_WRONG_RESULT", 404, False),
+    ("exit_after_result", "r1", "failed", "MEDIA_FAILED", 404, False),
+    ("failed", "r1", "failed", "MEDIA_FAILED", 404, False),
+    ("short", "r1", "failed", "INVALID_VERIFICATION", 404, False),
+    ("copy_failure", "r1", "succeeded", None, 200, False),
+    ("cut", "r2", "succeeded", None, 200, True),
+)
+T08_SUCCESS = {"baseline": "r1", "copy_failure": "retry", "cut": "r2"}
 
 
 def require(ok, message):
@@ -267,6 +281,101 @@ def downloads(folder, sources):
     return results
 
 
+def t08(folder, sources=None):
+    """Verify the nine-task export failure and receipt-copy evidence."""
+    raw = (folder / "counts.csv").read_bytes()
+    encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    reader = csv.DictReader(raw.decode(encoding).splitlines())
+    require(reader.fieldnames == ["revision", "job_id", "epoch", "state",
+                                  "registered", "hashes", "receipts"], "counts header")
+    rows = list(reader)
+    require(len(rows) == 9, "task count")
+    by_id = {}
+    for row in rows:
+        key = row["job_id"]
+        require(re.fullmatch(r"export-[0-9a-f]{32}", key) and key not in by_id, "job id")
+        require(row["revision"] in TOTALS and row["epoch"] == "1", "revision or epoch")
+        require(row["state"] in ("succeeded", "failed"), "state")
+        counts = (row["registered"], row["hashes"], row["receipts"])
+        require(all(value in ("0", "1") for value in counts), "count flags")
+        expected = ("1", "1", "1") if row["state"] == "succeeded" else ("0", "0", "0")
+        require(counts == expected, "registration counts")
+        by_id[key] = row
+    require(sum(row["state"] == "succeeded" for row in rows) == 3
+            and sum(row["state"] == "failed" for row in rows) == 6, "task states")
+    require(sum(row["revision"] == "r1" for row in rows) == 8
+            and sum(row["revision"] == "r2" for row in rows) == 1, "task revisions")
+    require(sum(int(row["registered"]) for row in rows) == 3
+            and sum(int(row["hashes"]) for row in rows) == 3
+            and sum(int(row["receipts"]) for row in rows) == 3, "registered totals")
+
+    record = load(folder / "t08.json")
+    require(record["tasks"] == 9 and len(record["events"]) == 9, "evidence task count")
+    specs = {name: spec for name, *spec in T08_CASES}
+    cases = {}
+    for event in record["events"]:
+        case = event["case"]
+        require(case in specs and case not in cases and event["jobId"] in by_id,
+                "event case or job")
+        rev, state, code, status, local = specs[case]
+        row = by_id[event["jobId"]]
+        require((event["revision"], event["epoch"], event["state"],
+                 event["registered"], event["hashes"], event["receipts"])
+                == (row["revision"], int(row["epoch"]), row["state"],
+                    int(row["registered"]), int(row["hashes"]), int(row["receipts"])),
+                "event counts")
+        require((event["revision"], event["state"]) == (rev, state),
+                "event revision or state")
+        require(event["code"] == code and event["downloadStatus"] == status
+                and event["localCopy"] is local, "event outcome")
+        snapshot = event["snapshot"]
+        require(snapshot["jobId"] == event["jobId"] and snapshot["revision"] == rev
+                and snapshot["state"] == state, "event snapshot")
+        if state == "failed":
+            require("artifactId" not in snapshot and "sha256" not in snapshot
+                    and snapshot.get("error", {}).get("code") == code, "failed job")
+        else:
+            digest = event.get("sha256", "")
+            require(snapshot.get("artifactId") == event["jobId"]
+                    and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+                    and snapshot.get("sha256") == digest
+                    and event.get("X-Revision") == rev, "successful download")
+        cases[case] = event
+    require(set(cases) == set(specs), "missing or extra cases")
+    baseline, retry, cut = (cases[name] for name in ("baseline", "copy_failure", "cut"))
+    require(len({event["jobId"] for event in cases.values()}) == 9
+            and baseline["sha256"] == retry["sha256"] != cut["sha256"], "artifact identities")
+    require(record["previousBefore"] == record["previousAfter"] == baseline["sha256"],
+            "previous download")
+    warning = record.get("warning", "").split()
+    require(warning and warning[0] == "RECEIPT_COPY_FAILED"
+            and f"jobId={retry['jobId']}" in warning and "epoch=1" in warning
+            and "state=succeeded" in warning and any(w.startswith("errno=") for w in warning),
+            "copy warning")
+
+    manifest = verified_sources(sources) if sources else None
+    plan_ids = []
+    for case, label in T08_SUCCESS.items():
+        event = cases[case]
+        rev, digest = event["revision"], event["sha256"]
+        require(sha(folder / (label + ".mp4")) == digest, "download digest")
+        snapshot = load(folder / (label + ".json"))
+        require(snapshot["job"] == event["snapshot"], "job record")
+        project(snapshot["project"], rev)
+        receipt_record = load(folder / (label + "-receipt.json"))
+        require(receipt_record["jobId"] == event["jobId"]
+                and receipt_record["revision"] == rev and receipt_record["epoch"] == 1
+                and receipt_record["sha256"] == digest and receipt_record.get("planId"),
+                "receipt binding")
+        if manifest:
+            measured = dict(revision=rev, digestRef=digest, durationUs=TOTALS[rev][2])
+            receipt(receipt_record, event["jobId"], measured, manifest)
+        plan_ids.append(receipt_record["planId"])
+    require(len(set(plan_ids)) == 3, "distinct plans")
+    return dict(tasks=9, failed=6, succeeded=3, registered=3, hashes=3, receipts=3,
+                cases=list(cases))
+
+
 def browser(view, contract):
     project(view["before"], "r1")
     project(view["after"], "r2")
@@ -300,6 +409,9 @@ def main():
     view = sub.add_parser("browser")
     view.add_argument("record", type=Path)
     view.add_argument("contract", type=Path)
+    t08_check = sub.add_parser("t08")
+    t08_check.add_argument("folder", type=Path)
+    t08_check.add_argument("--sources", type=Path)
     args = parser.parse_args()
     try:
         if args.mode == "replay":
@@ -310,6 +422,8 @@ def main():
             result = recovered(args.folder, args.sources)
         elif args.mode == "browser":
             result = browser(load(args.record), load(args.contract))
+        elif args.mode == "t08":
+            result = t08(args.folder, args.sources)
         else:
             result = decode(args.file, args.revision)
         print(json.dumps(result, indent=2))

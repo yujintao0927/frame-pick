@@ -8,6 +8,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+import order_diff
 import score
 
 REV = "3b9d8f5287c6b8e76bd7039d590e5112e80504f0"
@@ -118,18 +119,7 @@ def expand(inputs, labels, risks, plans, suite):
 
 
 def pair_counts(case, label):
-    row = case["candidate"]
-    positions = {k: i for i, k in enumerate(row["order"])}
-    held = {k for group in row["review"] for k in group}
-    counts = dict(forward=0, inverted=0, held=0, missing=0)
-    for a, b in label.get("before", []):
-        if a in held or b in held:
-            counts["held"] += 1
-        elif a not in positions or b not in positions:
-            counts["missing"] += 1
-        else:
-            counts["forward" if positions[a] < positions[b] else "inverted"] += 1
-    return counts
+    return order_diff.counts(list(order_diff.pair_states(case["candidate"], label)))
 
 
 def diagnosis(case, label):
@@ -165,12 +155,13 @@ def grouped(report, labels, groups):
                                 for k in order if k in ids])
         results.append(dict(slice=group["slice"], statuses=statuses,
                             met="fail" not in statuses, split=len(set(statuses)) > 1,
-                            orderChanged=orders[0] != orders[1],
-                            legalSwitch=len(choices) == 2 and choices[0] != choices[1]))
+                            orderChanged=any(o != orders[0] for o in orders),
+                            legalSwitch=len(choices) == len(statuses)
+                            and any(c != choices[0] for c in choices)))
     return results
 
 
-def evaluate(output, suite, inputs, labels, risks, plans, groups=None):
+def evaluate(output, suite, inputs, labels, risks, plans, groups=None, sequence=False):
     data, keys, hazards, rows = expand(inputs, labels, risks, plans, suite)
     reports = {}
     for method in rows:
@@ -195,14 +186,20 @@ def evaluate(output, suite, inputs, labels, risks, plans, groups=None):
     reports["inputs"] = data
     (output / f"{suite}.json").write_text(json.dumps(reports, ensure_ascii=False, indent=2),
                                           encoding="utf8")
+    if sequence:
+        order_diff.compare(output / (suite + "-sequence"), data, keys, hazards,
+                           reports, rows.keys(), TIMEOUT, groups)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--polarity", action="store_true", help="also evaluate 6caf0f4")
+    parser.add_argument("--sequence", action="store_true", help="audit e4dd26a on all three bases")
     parser.add_argument("--sealed", type=Path, help="local frozen evaluation directory")
     parser.add_argument("--sha256", help="pre-recorded freeze.json SHA-256")
     args = parser.parse_args()
+    if args.sequence:
+        args.polarity = True
     root = args.sealed
     if root:
         verify(root, args.sha256)
@@ -214,6 +211,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="semantic-", dir=parent))
     print("Local evidence", output, flush=True)
     run = dict(commit=REV, python=sys.version, timeoutSeconds=TIMEOUT, retries=0,
+               sequence=order_diff.REV if args.sequence else None,
                polarity=POLARITY if args.polarity else None,
                model=None, prompt=None, freeze=args.sha256,
                runnerSHA256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
@@ -224,7 +222,7 @@ def main():
         hold = root / "sealed"
         evaluate(output, "sealed", score.read(path), score.read(hold / "labels.jsonl"),
                  score.read(hold / "risks.jsonl"), plans,
-                 json.loads((hold / "groups.json").read_text(encoding="utf8")))
+                 json.loads((hold / "groups.json").read_text(encoding="utf8")), args.sequence)
         return
 
     for suite, folder in (("E", score.ROOT), ("R", score.ROOT / "edge")):
@@ -233,15 +231,15 @@ def main():
         data = score.read(path), score.read(folder / "labels.jsonl")
         if suite == "E":
             risks = score.read(folder / "risks.jsonl")
-            evaluate(output, "E", *data, risks, plans)
-            evaluate(output, "E-shuffled", *data, risks, plans)
+            evaluate(output, "E", *data, risks, plans, sequence=args.sequence)
+            evaluate(output, "E-shuffled", *data, risks, plans, sequence=args.sequence)
         else:
-            evaluate(output, "R", *data, {}, plans)
+            evaluate(output, "R", *data, {}, plans, sequence=args.sequence)
     path = output / "shuffle-inputs.jsonl"
     path.write_bytes(blob(path.name))
     plans = generate(path.read_bytes(), output / "debug.jsonl", True, args.polarity)
     evaluate(output, "debug", score.read(path), score.read(score.ROOT / "shuffle-labels.jsonl"),
-             {}, plans)
+             {}, plans, sequence=args.sequence)
 
 
 if __name__ == "__main__":
