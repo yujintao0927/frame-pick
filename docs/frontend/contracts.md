@@ -1,6 +1,6 @@
 # 联调清单 · M1 优先
 
-沿用 [07](../07-backend.md) 的 /api/v1，P 为 /projects/{projectId}。对照 2026-12-17 backend 工作区 docs/backend/api.md 与 architecture 工作区 docs/architecture/contract.md。下述均为讨论中的消费约定。上传完成采用 main 协调的异步方案。基础文档未改，接口尚未实连。
+沿用 [07](../07-backend.md) 的 /api/v1，P 为 /projects/{projectId}。对照 2026-12-17 backend 工作区 docs/backend/api.md 与 architecture 工作区 docs/architecture/contract.md。下述均为讨论中的消费约定。上传完成采用 main 协调的异步方案。隔离 E01 已实连的子集、仅本地能力及未落地项见[实际 API 核对](api-audit.md)。
 
 ## 上传、探测与重连 · FP01/12
 
