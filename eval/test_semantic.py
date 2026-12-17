@@ -9,6 +9,13 @@ import semantic
 
 
 class PairedReplay(unittest.TestCase):
+    def test_holding_an_endpoint_cannot_count_as_reordering(self):
+        label = dict(id="row", before=[["a", "b"], ["b", "c"], ["a", "c"], ["c", "d"]])
+        row = dict(order=["c", "a"], drop=["d"], review=[["b"]])
+        case, _ = score.evaluate(dict.fromkeys("abcd"), label, {}, row)
+        self.assertEqual(semantic.pair_counts(case, label),
+                         dict(forward=0, inverted=1, held=2, missing=1))
+
     def test_hold_is_not_deletion_or_inversion(self):
         label = dict(id="item", keep=["a", "b"], before=[["a", "b"]])
         source = {"a": "first", "b": "second"}

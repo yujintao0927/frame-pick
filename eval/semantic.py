@@ -11,19 +11,25 @@ from pathlib import Path
 import score
 
 REV = "3b9d8f5287c6b8e76bd7039d590e5112e80504f0"
+POLARITY = "6caf0f40b465d2b62ba71dd50cab66da9b832d7c"
 METHODS = ("B1", "guarded")
 TIMEOUT = 30
 
-# Only the four pinned modules and the input bytes are in the child directory.
+# Only the pinned runtime modules and the input bytes are in the child directory.
 CHILD = """
 import json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path.cwd()))
 import director, shuffle
+if sys.argv[2] == 'polarity':
+    import polarity
 
 for key, (data, brief, _) in director.read_inputs(Path('inputs.jsonl')).items():
     def emit(seq):
-        plan = shuffle.decide({k: data[k] for k in seq}, brief)
+        ordered = {k: data[k] for k in seq}
+        plan = shuffle.decide(ordered, brief)
+        if sys.argv[2] == 'polarity':
+            plan['polarity'] = polarity.decide(ordered, brief)
         print(json.dumps(dict(id=key, **plan)), flush=True)
     emit(tuple(data))
     if sys.argv[1] == 'permute':
@@ -36,8 +42,8 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
-def blob(name):
-    return git("show", f"{REV}:experiments/ai-director/{name}")
+def blob(name, revision=REV):
+    return git("show", f"{revision}:experiments/ai-director/{name}")
 
 
 def verify(root, expected):
@@ -53,15 +59,21 @@ def verify(root, expected):
             raise ValueError(f"frozen file mismatch: {name}")
 
 
-def generate(content, output, permute=False):
+def generate(content, output, permute=False, polarity=False):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "inputs.jsonl").write_bytes(content)
         for name in ("director.py", "shuffle.py", "e01.py", "clips.py"):
-            (work / name).write_bytes(blob(name))
+            source = blob(name)
+            if polarity and source != blob(name, POLARITY):
+                raise ValueError("baseline module drift")
+            (work / name).write_bytes(source)
+        if polarity:
+            for name in ("polarity.py", "replay.py", "review.py"):
+                (work / name).write_bytes(blob(name, POLARITY))
         with output.open("xb") as out, output.with_suffix(".stderr").open("xb") as err:
             subprocess.run([sys.executable, "-I", "-S", "-B", "-c", CHILD,
-                            "permute" if permute else "original"],
+                            "permute" if permute else "original", "polarity" if polarity else "base"],
                            cwd=work, stdout=out, stderr=err, check=True, timeout=TIMEOUT)
     return [json.loads(line, object_pairs_hook=score.unique)
             for line in output.read_text(encoding="utf8").splitlines()]
@@ -71,6 +83,8 @@ def expand(inputs, labels, risks, plans, suite):
     """Keep every permutation for diagnosis. Don't count them as independent works."""
     data, keys, hazards = {}, {}, {}
     rows = {m: {} for m in METHODS}
+    if plans and "polarity" in plans[0]:
+        rows["polarity"] = {}
     seen = set()
     for plan in plans:
         key, seq = plan["id"], plan["input"]
@@ -94,13 +108,28 @@ def expand(inputs, labels, risks, plans, suite):
             keys[i]["before"] = [seq]
         if key in risks:
             hazards[i] = dict(risks[key], id=i)
-        for method in METHODS:
+        for method in rows:
             rows[method][i] = dict(id=i, **plan[method])
     expected = {"E-shuffled": 200, "debug": 28}.get(suite, len(inputs))
     if len(data) != expected or not all(
             (k, tuple(dict(v["segments"]))) in seen for k, v in inputs.items()):
         raise ValueError("incomplete paired replay")
     return data, keys, hazards, rows
+
+
+def pair_counts(case, label):
+    row = case["candidate"]
+    positions = {k: i for i, k in enumerate(row["order"])}
+    held = {k for group in row["review"] for k in group}
+    counts = dict(forward=0, inverted=0, held=0, missing=0)
+    for a, b in label.get("before", []):
+        if a in held or b in held:
+            counts["held"] += 1
+        elif a not in positions or b not in positions:
+            counts["missing"] += 1
+        else:
+            counts["forward" if positions[a] < positions[b] else "inverted"] += 1
+    return counts
 
 
 def diagnosis(case, label):
@@ -111,9 +140,7 @@ def diagnosis(case, label):
                 keepHeld=any(keep.intersection(g) for g in row["review"]),
                 extraReview=bool(row["review"] and not label.get("review")),
                 missedConflict=any(e["type"] == "unresolved_conflict" for e in case["errors"]),
-                orderInverted=any(a in row["order"] and b in row["order"]
-                                  and row["order"].index(a) > row["order"].index(b)
-                                  for a, b in label.get("before", [])))
+                orderInverted=bool(pair_counts(case, label)["inverted"]))
 
 
 def grouped(report, labels, groups):
@@ -146,12 +173,15 @@ def grouped(report, labels, groups):
 def evaluate(output, suite, inputs, labels, risks, plans, groups=None):
     data, keys, hazards, rows = expand(inputs, labels, risks, plans, suite)
     reports = {}
-    for method in METHODS:
+    for method in rows:
         report = score.report(data, keys, hazards, rows[method])
         counts = Counter()
+        pairs = Counter()
         for case in report["cases"]:
             case["diagnosis"] = diagnosis(case, keys[case["id"]])
             counts.update(case["diagnosis"])
+            pairs.update(pair_counts(case, keys[case["id"]]))
+        report["beforePairs"] = pairs
         report["rowCounts"] = counts
         if groups:
             report["groups"] = grouped(report, keys, groups)
@@ -159,7 +189,9 @@ def evaluate(output, suite, inputs, labels, risks, plans, groups=None):
         reports[method] = report
         print(suite, method, "pass/pending/fail", report["passed"], report["pending"],
               report["failed"], dict(counts), report.get("groupsMet", ""))
-    reports["comparison"] = score.compare(*reports.values())
+    reports["comparison"] = score.compare(reports["B1"], reports["guarded"])
+    if "polarity" in reports:
+        reports["againstGuarded"] = score.compare(reports["guarded"], reports["polarity"])
     reports["inputs"] = data
     (output / f"{suite}.json").write_text(json.dumps(reports, ensure_ascii=False, indent=2),
                                           encoding="utf8")
@@ -167,6 +199,7 @@ def evaluate(output, suite, inputs, labels, risks, plans, groups=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--polarity", action="store_true", help="also evaluate 6caf0f4")
     parser.add_argument("--sealed", type=Path, help="local frozen evaluation directory")
     parser.add_argument("--sha256", help="pre-recorded freeze.json SHA-256")
     args = parser.parse_args()
@@ -181,12 +214,13 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="semantic-", dir=parent))
     print("Local evidence", output, flush=True)
     run = dict(commit=REV, python=sys.version, timeoutSeconds=TIMEOUT, retries=0,
+               polarity=POLARITY if args.polarity else None,
                model=None, prompt=None, freeze=args.sha256,
                runnerSHA256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
     (output / "run.json").write_text(json.dumps(run, indent=2), encoding="utf8")
     if root:
         path = root / "generation/inputs.jsonl"
-        plans = generate(path.read_bytes(), output / "sealed.jsonl")
+        plans = generate(path.read_bytes(), output / "sealed.jsonl", polarity=args.polarity)
         hold = root / "sealed"
         evaluate(output, "sealed", score.read(path), score.read(hold / "labels.jsonl"),
                  score.read(hold / "risks.jsonl"), plans,
@@ -195,7 +229,7 @@ def main():
 
     for suite, folder in (("E", score.ROOT), ("R", score.ROOT / "edge")):
         path = folder / "inputs.jsonl"
-        plans = generate(path.read_bytes(), output / f"{suite}.jsonl", suite == "E")
+        plans = generate(path.read_bytes(), output / f"{suite}.jsonl", suite == "E", args.polarity)
         data = score.read(path), score.read(folder / "labels.jsonl")
         if suite == "E":
             risks = score.read(folder / "risks.jsonl")
@@ -205,7 +239,7 @@ def main():
             evaluate(output, "R", *data, {}, plans)
     path = output / "shuffle-inputs.jsonl"
     path.write_bytes(blob(path.name))
-    plans = generate(path.read_bytes(), output / "debug.jsonl", True)
+    plans = generate(path.read_bytes(), output / "debug.jsonl", True, args.polarity)
     evaluate(output, "debug", score.read(path), score.read(score.ROOT / "shuffle-labels.jsonl"),
              {}, plans)
 
