@@ -26,6 +26,30 @@
 
 **漏字反例。** 编码前把 r3 第二行“是否能打开。”的句号改为同宽全角空格，保留原有计划作为验收依据。整句模板最低 IoU 仍为 0.9391，原来的 0.90 门槛及帧区间检查均通过，但句号的 9 个笔画像素全部消失。补充检查按固定字体的字符宽度划分每行，在每个应显示的帧上统计各非空白字符目标笔画中亮度超过 128 的比例。每版 62 个非空白字符最低为 0.9821，故障样片为 0，低于实验阈值 0.90。另单独比较“牛”和“件”不同的笔画像素，防止把原文当作已纠错。
 
+## 只读交接校验
+
+backend `2e8173a` 的 `trial.py inputs` 产出 `base.mp4` 与 `r2.json`/`r3.json`/`r4.json`，media-engine `3447d29` 的 `caption_trial.py` 读取该交接目录并产出 `report.json` 与三份 MP4。[只读入口](../../contracts/verify_caption_handoff.py)直接读取这两组实物与可选 backend 普通导出登记证据，不调用 render/encode，不改写任何输入。
+
+```powershell
+& $py -B contracts/verify_caption_handoff.py "$media" "$handoff" "$media_out" `
+  --registration "$ordinary" --font $env:FP_FONT
+```
+
+- 单版 JSON 固定 22 字段，逐字段核对目标版本快照、底片、配置、12 个模拟词、9 条引用、分行、帧区间与 PCM 摘要；再用媒体 `compile_cues` 重算计划与 `planId`。三版 `jobId` 与 `planId` 互不相同，`sourceArtifactId` 指向同一真实 r2 成片 ID（拒绝占位 `clean-r2`）。
+- 实算 `base.mp4` 的文件摘要并解码核对 275 帧、528000 采样及 PCM 摘要。传入 `--registration` 时另核对 backend ordinary `r2.json`/`r2-receipt.json` 的登记任务、快照、渲染/验证回执、底片 ID 与摘要；目录内有 `r2.mp4` 时也核摘要。
+- 核对 media `report.json` 顶层、生成顺序与 r2/r3/r4 的 `jobId`、`planId`、`sourceArtifactId`、`profileRef`、`mediaCase`、`binding`、文件名 `$jobId-export.mp4` 与 SHA-256。实际解码三份 MP4，核对逐帧读回、整句 IoU、旧/新字差异像素匹配、62 个非空白字符的逐字笔画覆盖与 PCM；报告指标和全部 `glyphs` 必须与复算一致。r2 与 r4 字节相同，但版本、任务、计划和文件归属不能互换；r3 必须与 r2 不同。
+
+用已有 37eabea 样片、E01 r2 底片和 backend 实际 ordinary `r2.json`/`r2-receipt.json` 的只读副本跑 [负例回归](../../contracts/verify_caption_handoff_test.py)：
+
+```powershell
+& $py -B contracts/verify_caption_handoff_test.py "$media" "$samples" "$base" `
+  --registration "$ordinary" --font $env:FP_FONT
+```
+
+`$samples` 含三份 `trial-r*-export.mp4`、`fault-no-stop-export.mp4` 和旧报告；脚本只在临时目录复制这些现有字节并组装 media 报告形状的夹具，不重编码。本次 1 个正例通过且夹具文件摘要未变，38 个负例按预期拒绝：漏标点（整句模板和完整入口均以句号逐字覆盖 0 拒绝）、错计划、错快照、错底片、错配置、错帧、错 PCM、错绑定、r2/r4 同字节回执/文件混用、登记不一致、缺文件和指标篡改等。
+
+**格式核对与缺口。** 只读核对 backend `2e8173a` 的 `trial.py` 与 media-engine `3447d29` 的 `caption_trial.py`：单版请求 22 键、media `report.json` 顶层 11 键与每版 26 键均与校验器一致；用本机实际 backend 交接 JSON（`export-2580…`）和同源 media 实际输出目录跑通只读入口，得到 `306d16c910c8`、`a99fd2efcc3e`、`306d16c910c8` 三个成片摘要。仍需两处配合：backend `trial.py verify` 要求回执含 `result` 且拒绝额外键，而 media `report.json` 的每版是带指标与 `glyphs` 的验收行、不含 `result`；只读入口直接验收媒体报告并兼容可选 `result`/`download`，若要 backend `verify` 直接消费媒体回执，需一方补转换或对齐。另 backend `inputs` 输出目录不携带普通导出登记回执，登记核对用 `--registration` 另指 backend ordinary 目录；本机未保留同一目录同时含登记回执、交接 JSON 与媒体输出的完整实物，登记、交接与媒体输出分别用上述真实证据核对。
+
 ## 复跑
 
 在 architecture 根目录执行 `python -B contracts/check.py` 和 `node contracts/check.mjs`。两端各接受 6 组正例并按预期拒绝 310 个反例，其中 [50 个新增反例](../../contracts/caption-trial-reject.json)覆盖错底片、换字体、重排换行、错帧、漏字、错版回执和下载等。静态校验只验证输入间的一致性。实测需另跑[离线脚本](../../contracts/verify_caption_trial.py)。
