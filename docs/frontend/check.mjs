@@ -27,28 +27,4 @@ assert.equal(locate(after, {clipId:a.id, sourceUs:a.outUs}), null)
 assert.equal(locate(after, {clipId:b.id, sourceUs:b.inUs}), 4000000)
 assert.equal(locate(after, {clipId:a.id, sourceUs:command.fromSourceUs}), null)
 
-function receive(session, event) {
-  if (session.uploadId !== event.uploadId || session.jobId !== event.jobId ||
-      event.seq <= session.seq) return session
-  if (event.seq !== session.seq + 1) return {...session, refresh:true}
-  const available = event.state === 'succeeded' && event.uploadState === 'ready' &&
-    Boolean(event.assetId)
-  return {...session, seq:event.seq, available,
-    canRetry:event.state === 'failed' && event.error?.retryable === true}
-}
-const first = {uploadId:'u1', jobId:'j1', seq:3, available:false}
-const failed = {...first, seq:4, state:'failed', uploadState:'probe_failed',
-  error:{code:'INVALID_MEDIA', retryable:false}}
-assert.equal(receive(first, failed).canRetry, false)
-const transient = receive(first, {...failed, error:{code:'PROBE_UNAVAILABLE', retryable:true}})
-assert.equal(transient.canRetry, true)
-const child = {...first, jobId:'j2', seq:0}
-const ready = {...child, seq:1, state:'succeeded', uploadState:'ready', assetId:'A'}
-assert.equal(receive(child, {...ready, assetId:undefined}).available, false)
-assert.equal(receive(child, {...ready, uploadState:'probing'}).available, false)
-assert.equal(receive(child, {...ready, seq:5}).refresh, true)
-const live = receive(child, ready)
-assert.equal(live.available, true)
-assert.equal(receive(live, failed), live)
-assert.equal(receive(live, ready), live)
-console.log('PASS: r1/r2 timing, boundaries, probe retry, stale events, sequence gaps')
+console.log('PASS: r1/r2 timing and boundaries')

@@ -1,0 +1,12 @@
+{
+  "name": "frame-pick-import-study",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "node --experimental-strip-types --test upload.test.mjs",
+    "build": "tsc --noEmit && vite build --base=./"
+  },
+  "dependencies": {"react": "19.3.1", "react-dom": "19.3.1"},
+  "devDependencies": {"@types/react": "^19", "@types/react-dom": "^19", "typescript": "^5.9", "vite": "8.4.4"}
+}
