@@ -1,0 +1,109 @@
+{
+  "projectId": "synthetic-E01",
+  "simulated": true,
+  "reviewOnly": true,
+  "base": {
+    "artifactId": "clean-r2",
+    "revision": "r2",
+    "frames": 275,
+    "sha256": "5ebd663181e13a9334a6beb79c0b07631d7d170f99d94de6495142df3c446f43",
+    "pcmSHA256": "97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e",
+    "samples": 528000
+  },
+  "profile": {
+    "profileRef": "mock-footer-180p25-v1",
+    "engineVersion": "37eabea",
+    "mode": "export",
+    "width": 320,
+    "height": 180,
+    "fps": 25,
+    "styleRef": "mock-footer-v1",
+    "fontSHA256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
+    "fontPx": 15,
+    "crf": 16
+  },
+  "runs": [
+    {
+      "revision": "r2",
+      "baseVideoRevision": "r2",
+      "jobId": "trial-r2",
+      "planId": "c9c6eed97abcb5b13c501930f1e0ab9c158439e295437b077739ba15de9b607d",
+      "profileRef": "mock-footer-180p25-v1",
+      "mediaCase": "r2-regular",
+      "displayText": "第三步，复查 PDF 文牛是否能打开。",
+      "lines": {"cv":["简历"],"reply":["没回音？"],"job":["第一步，先看岗位要求。"],"work":["第二步，写清自己做了什","么。"],"team":["说清个人贡献。"],"pdf":["第三步，复查 PDF 文牛","是否能打开。"],"end":["最后，再过一遍。"]},
+      "observedFrames": {"cv":[0,10],"reply":[13,25],"job":[25,58],"work":[78,115],"team":[135,170],"pdf":[179,223],"end":[228,275]},
+      "pcmSHA256": "97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e",
+      "result": {
+        "jobId": "trial-r2",
+        "revision": "r2",
+        "baseRevision": "r2",
+        "planId": "c9c6eed97abcb5b13c501930f1e0ab9c158439e295437b077739ba15de9b607d",
+        "profileRef": "mock-footer-180p25-v1",
+        "seq": 99,
+        "state": "succeeded",
+        "stage": "verify",
+        "artifactId": "trial-r2",
+        "sha256": "306d16c910c894b86855dba7fd90cafa45bc1a10cc9e45db15129d16d2f9867b"
+      },
+      "download": {"artifactId":"trial-r2","X-Revision":"r2","ETag":"\"306d16c910c894b86855dba7fd90cafa45bc1a10cc9e45db15129d16d2f9867b\"","sha256":"306d16c910c894b86855dba7fd90cafa45bc1a10cc9e45db15129d16d2f9867b"}
+    },
+    {
+      "revision": "r3",
+      "baseVideoRevision": "r2",
+      "jobId": "trial-r3",
+      "planId": "a0477e9d8ea48b96ab753462399de64412fbf839ab42419dba1fb51240d511a4",
+      "profileRef": "mock-footer-180p25-v1",
+      "mediaCase": "r2-corrected",
+      "displayText": "第三步，复查 PDF 文件是否能打开。",
+      "lines": {"cv":["简历"],"reply":["没回音？"],"job":["第一步，先看岗位要求。"],"work":["第二步，写清自己做了什","么。"],"team":["说清个人贡献。"],"pdf":["第三步，复查 PDF 文件","是否能打开。"],"end":["最后，再过一遍。"]},
+      "observedFrames": {"cv":[0,10],"reply":[13,25],"job":[25,58],"work":[78,115],"team":[135,170],"pdf":[179,223],"end":[228,275]},
+      "pcmSHA256": "97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e",
+      "result": {
+        "jobId": "trial-r3",
+        "revision": "r3",
+        "baseRevision": "r3",
+        "planId": "a0477e9d8ea48b96ab753462399de64412fbf839ab42419dba1fb51240d511a4",
+        "profileRef": "mock-footer-180p25-v1",
+        "seq": 8,
+        "state": "succeeded",
+        "stage": "verify",
+        "artifactId": "trial-r3",
+        "sha256": "a99fd2efcc3e41b36046040d0aad84ccfd6b095455d255642201ee9e2cd27fed"
+      },
+      "download": {"artifactId":"trial-r3","X-Revision":"r3","ETag":"\"a99fd2efcc3e41b36046040d0aad84ccfd6b095455d255642201ee9e2cd27fed\"","sha256":"a99fd2efcc3e41b36046040d0aad84ccfd6b095455d255642201ee9e2cd27fed"}
+    },
+    {
+      "revision": "r4",
+      "baseVideoRevision": "r2",
+      "jobId": "trial-r4",
+      "planId": "929f7bae3039975efa18a03f9b14c8ed399e1d601eb1199f076fb553be2a1714",
+      "profileRef": "mock-footer-180p25-v1",
+      "mediaCase": "r2-regular",
+      "displayText": "第三步，复查 PDF 文牛是否能打开。",
+      "lines": {"cv":["简历"],"reply":["没回音？"],"job":["第一步，先看岗位要求。"],"work":["第二步，写清自己做了什","么。"],"team":["说清个人贡献。"],"pdf":["第三步，复查 PDF 文牛","是否能打开。"],"end":["最后，再过一遍。"]},
+      "observedFrames": {"cv":[0,10],"reply":[13,25],"job":[25,58],"work":[78,115],"team":[135,170],"pdf":[179,223],"end":[228,275]},
+      "pcmSHA256": "97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e",
+      "result": {
+        "jobId": "trial-r4",
+        "revision": "r4",
+        "baseRevision": "r4",
+        "planId": "929f7bae3039975efa18a03f9b14c8ed399e1d601eb1199f076fb553be2a1714",
+        "profileRef": "mock-footer-180p25-v1",
+        "seq": 4,
+        "state": "succeeded",
+        "stage": "verify",
+        "artifactId": "trial-r4",
+        "sha256": "306d16c910c894b86855dba7fd90cafa45bc1a10cc9e45db15129d16d2f9867b"
+      },
+      "download": {"artifactId":"trial-r4","X-Revision":"r4","ETag":"\"306d16c910c894b86855dba7fd90cafa45bc1a10cc9e45db15129d16d2f9867b\"","sha256":"306d16c910c894b86855dba7fd90cafa45bc1a10cc9e45db15129d16d2f9867b"}
+    }
+  ],
+  "view": {
+    "revision": "r4",
+    "jobId": "trial-r4",
+    "seq": 2
+  },
+  "arrivals": [1,2,0,2],
+  "accepted": [1]
+}
