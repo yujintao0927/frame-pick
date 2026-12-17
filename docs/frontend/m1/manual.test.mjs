@@ -8,7 +8,59 @@ import samples from './manual.bceb966.json' with {type:'json'}
 import heads from './heads.4ddcd72.json' with {type:'json'}
 import {optionsFor,readDraft,sourceFor,previewOrder} from './manual.ts'
 
+import {PreviewSession} from './preview-session.ts'
+
 const [numbers,ordering]=samples
+test('首次在途可撤回，撤回发起即拦旧按钮，完成只接收一次',()=>{
+  const s=new PreviewSession(numbers)
+  const [both,a]=s.controls(0)
+  const late=s.start(a.token)
+  assert.equal(s.current(0),undefined)
+  assert.equal(s.start(a.token),'staleAction')
+  const withdrawal=s.start(s.controls(0).at(-1).token)
+  assert.equal(s.start(both.token),'staleAction')
+  assert.equal(s.finish(withdrawal),true)
+  assert.equal(s.finish(late),false)
+  assert.equal(s.current(0),undefined)
+  const [,first,last]=s.controls(0)
+  const old=s.start(first.token),latest=s.start(last.token)
+  assert.equal(s.finish(old),false)
+  assert.equal(s.finish(latest),true)
+  assert.equal(s.finish(latest),false)
+  assert.equal(s.current(0).keepRefs[0].segmentId,'b')
+})
+test('在途跨组累积，撤回保留另一项，冲突使在途结果失效',()=>{
+  const s=new PreviewSession(ordering)
+  const start=(group,index)=>s.start(s.controls(group).at(index).token)
+  const old=start(0,0)
+  assert.equal(s.finish(start(1,1)),true)
+  assert.equal(s.current(0).choice,'keepAll')
+  assert.equal(s.finish(old),false)
+  assert.equal(start(0,1),'conflict')
+  assert.equal(s.current(1).choice,'reorder')
+  const withdrawal=start(0,-1)
+  assert.equal(s.finish(start(1,0)),true)
+  assert.equal(s.finish(withdrawal),false)
+  assert.equal(s.current(0),undefined)
+  const late=start(0,0)
+  assert.equal(start(0,1),'conflict')
+  assert.equal(s.finish(late),false)
+  assert.equal(s.current(0),undefined)
+  assert.equal(s.current(1).choice,'keepAll')
+})
+test('同样例重开、转录或版本变化隔离旧操作和旧结果',()=>{
+  const s=new PreviewSession(numbers)
+  for(const change of [()=>{},h=>h.revision+='-new',h=>h.bindings.a.transcriptRef+='-new']){
+    const [old,a]=s.controls(0)
+    const late=s.start(a.token)
+    const head=structuredClone(heads.E03)
+    change(head)
+    s.reset(numbers,head)
+    assert.equal(s.start(old.token),'staleAction')
+    assert.equal(s.finish(late),false)
+    assert.equal(s.current(0),undefined)
+  }
+})
 const hash=text=>createHash('sha256').update(text).digest('hex')
 const lines=readFileSync(new URL('../../../eval/inputs.jsonl',import.meta.url),'utf8').trim().split(/\r?\n/)
 test('三组引用逐句回查公开行和片段摘要，拒绝错组和被替换的原话',()=>{
@@ -73,6 +125,22 @@ test('共享 d 不同时换序，不推翻另一组已确认的关系，暂缓�
 })
 if(process.env.FP_REVIEW_PYTHON)test('与 AI 组 manual.py 的公开状态和备选回答逐字段对照',()=>{
   const cwd=fileURLToPath(new URL('../../../../ai-director/',import.meta.url))
+  const probe=JSON.parse(execFileSync(process.env.FP_REVIEW_PYTHON,['-B','experiments/ai-director/session_probe.py'],{cwd}))
+  assert.equal(probe.written,false)
+  const s=new PreviewSession(numbers)
+  const start=i=>s.start(s.controls(0).at(i).token)
+  const compare=(i,expected)=>{
+    assert.equal(s.finish(start(i)),true)
+    const answer=s.current(0)
+    assert.deepEqual(previewOrder(numbers,answer?[answer]:[]),expected.after.order)
+  }
+  compare(1,probe.first)
+  const old=s.controls(0)[1].token
+  const late=start(0)
+  compare(-1,probe.withdrawn)
+  compare(2,probe.selected)
+  assert.deepEqual([s.start(old),s.finish(late)?'accepted':'staleResult'],probe.rejected)
+  assert.deepEqual(previewOrder(numbers,[s.current(0)]),probe.selected.after.order)
   const report=JSON.parse(execFileSync(process.env.FP_REVIEW_PYTHON,['-B','experiments/ai-director/editor_probe.py'],{cwd}))
   assert.equal(report.written,false)
   assert.deepEqual(report.rejections,['staleRevision','staleTranscript'])

@@ -1,7 +1,8 @@
-import {useState} from 'react'
+import {useMemo,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import samples from './manual.bceb966.json'
-import {initialHead,previewOrder,optionsFor,readDraft,sourceFor,type Answer,type Draft} from './manual.ts'
+import {initialHead,previewOrder,sourceFor,type Answer} from './manual.ts'
+import {PreviewSession} from './preview-session.ts'
 import './studio.css'
 import './manual.css'
 
@@ -19,33 +20,41 @@ function Review(){
   const [sample,setSample]=useState(samples[0])
   const [head,setHead]=useState(()=>initialHead(sample))
   const [message,setMessage]=useState('')
-  const [generation,setGeneration]=useState(1)
+  const [session]=useState(()=>new PreviewSession(samples[0]))
+  const [turn,refresh]=useState(0)
+  const [delay,setDelay]=useState(false)
+  const [tickets,setTickets]=useState<symbol[]>([])
+  const [savedButton,saveButton]=useState<object>()
   const [group,setGroup]=useState(0)
-  const [drafts,setDrafts]=useState<Record<string,Draft>>({})
   const [focus,setFocus]=useState('')
   const item=sample.cases[group]
   const pair=item.refs.map((_,i)=>sourceFor(sample,item,i))
-  const current=(index:number)=>readDraft(sample,sample.cases[index],generation,drafts[sample.cases[index].caseId],head)
+  const current=(index:number)=>session.current(index)
   const choice=current(group)
   const active=sample.cases.map((_,i)=>current(i)).filter((a):a is Answer=>!!a)
   const order=previewOrder(sample,active)
-  function choose(answer?:Answer){
-    const next={...drafts}
-    if(answer){
-      const others=active.filter(a=>a.groupDigest!==answer.groupDigest)
-      if(!previewOrder(sample,[...others,answer])){
-        setMessage('与另一组的选择冲突，已保留原草稿。可先撤回另一组的选择。')
-        return
-      }
-      next[item.caseId]={head:structuredClone(head),generation,answer}
-    }else delete next[item.caseId]
-    setDrafts(next)
-    setMessage('')
+  const controls=useMemo(()=>session.controls(group),[session,group,turn])
+  const withdraw=controls.find(c=>!c.answer)
+  function deliver(ticket:symbol){
+    setMessage(session.finish(ticket)?'':'已拒绝过期或重复的预览结果。')
+    refresh(n=>n+1)
+  }
+  function choose(token:object){
+    const ticket=session.start(token)
+    if(ticket==='staleAction')setMessage('已拒绝旧按钮操作。')
+    else if(ticket==='conflict')setMessage('与另一组的选择冲突，已保留原草稿。可先撤回另一组的选择。')
+    else if(delay){
+      setTickets(list=>[...list,ticket])
+      setMessage('')
+    }else return deliver(ticket)
+    refresh(n=>n+1)
   }
   function changeHead(transcript:boolean){
     const next=structuredClone(head)
     if(transcript)next.bindings[item.refs[1].segmentId].transcriptRef+='-new'
     else next.revision+='-new'
+    session.reset(sample,next)
+    refresh(n=>n+1)
     setHead(next)
     setMessage((transcript?'转录已替换':'工程版本已变化')+'，旧回答不可用，请重新核对。')
   }
@@ -54,8 +63,8 @@ function Review(){
     setSample(next)
     setHead(initialHead(next))
     setMessage('')
-    setGeneration(n=>n+1)
-    setDrafts({})
+    session.reset(next)
+    refresh(n=>n+1)
     setGroup(0)
     setFocus('')
   }
@@ -91,12 +100,13 @@ function Review(){
               {mode==='多轨'&&<small>{choice?.keepRefs.some(r=>r.segmentId===id)?'草稿保留':'原话'}</small>}
             </div>)}
         </div>
-        <div className="tools">{optionsFor(sample,item).map(answer=>
+        <div className="tools" key={group+':'+turn}>{controls.map(({token,answer})=>answer&&
           <button key={label(answer)} aria-pressed={label(choice)===label(answer)}
-            onClick={()=>choose(answer)}>
+            onClick={()=>choose(token)}>
             {label(answer)}</button>)}
-          <button disabled={!choice} onClick={()=>choose()}>撤回本组选择</button>
+          <button disabled={!withdraw} onClick={()=>withdraw&&choose(withdraw.token)}>撤回本组选择</button>
         </div>
+        {session.pending&&<p>本地预览在途，请在「本地延迟测试」中送达结果 {tickets.indexOf(session.pending)+1}。以下仍为上次完成的草稿。</p>}
         {message&&<p role="alert">{message}</p>}
         <p role="status">本地草稿 · {label(choice)} · 未提交编辑</p>
         <p>{choice?.keepRefs.length?choice.keepRefs.map(r=>pair.find(s=>s.ref.segmentId===r.segmentId)!.text)
@@ -106,6 +116,17 @@ function Review(){
           <p>以下操作只改变本页的模拟数据，原话文本保持不变。</p>
           <div className="tools"><button onClick={()=>changeHead(false)}>模拟版本变化</button>
             <button onClick={()=>changeHead(true)}>模拟同文重转录</button></div>
+        </details>
+        <details data-delay><summary>本地延迟测试</summary>
+          <p>手动送达可改变完成顺序。重开后保留测试按钮和结果，用于检查旧操作。</p>
+          <div className="tools">
+            <button aria-pressed={delay} onClick={()=>setDelay(!delay)}>{delay?'恢复即时预览':'启用手动送达'}</button>
+            <button onClick={()=>saveButton(controls[1].token)}>留存按钮 · {label(controls[1].answer)}</button>
+            <button disabled={!savedButton} onClick={()=>savedButton&&choose(savedButton)}>触发留存按钮</button>
+            <button disabled={!!session.pending} onClick={()=>{setTickets([]);saveButton(undefined)}}>清空测试记录</button>
+          </div>
+          <div className="tools">{tickets.map((ticket,i)=>
+            <button key={i} onClick={()=>deliver(ticket)}>送达结果 {i+1}</button>)}</div>
         </details>
       </section>
     </div>
