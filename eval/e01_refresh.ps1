@@ -1,7 +1,7 @@
 # Run in evaluation against an isolated E01 Vite instance already at r2.
 param(
     [Parameter(Mandatory)][int]$Port,
-    [Parameter(Mandatory)][ValidateSet('known','lost')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('none','known','lost')][string]$Mode,
     [Parameter(Mandatory)][string]$Receipts
 )
 $ErrorActionPreference = 'Stop'
@@ -67,9 +67,34 @@ $observe = @'
 '@
 try {
     & $cli snapshot --page $page --interactive | Out-Null
-    Wait-RefreshState "document.querySelector('.tools strong')?.textContent.startsWith('r2') && document.querySelector('button.primary:enabled')"
+    $ready = "document.querySelector('.tools strong')?.textContent.startsWith('r2') && document.querySelector('button.primary:enabled')"
+    Wait-RefreshState $ready
     $initial = Read-RefreshState $observe
     if ($initial.requests.Count) { throw 'Unexpected automatic export without intent' }
+    if ($Mode -eq 'none') {
+        # No click or fetch hook. Observe both sides of a real same-tab reload.
+        Invoke-RefreshAction 'reload' @() | Out-Null
+        Wait-RefreshState $ready
+        Start-Sleep -Seconds 2
+        $after = Read-RefreshState $observe
+        foreach ($state in $initial, $after) {
+            if ($state.revision -cne 'r2' -or $state.requests.Count -or
+                $state.artifacts.Count -or $null -ne $state.duration) {
+                throw 'Unexpected export or playback without intent'
+            }
+        }
+        $lines = @(Get-Content -LiteralPath $trace)
+        $files = @(Get-ChildItem -LiteralPath $Receipts -File -Filter 'export-*.json' |
+            Select-Object -ExpandProperty Name)
+        if ($lines.Count -ne $offset -or $files.Count -ne $before.Count -or
+            @($files | Where-Object { $_ -notin $before }).Count) {
+            throw 'Server activity or receipt change without intent'
+        }
+        [ordered]@{mode=$Mode;before=$initial;after=$after;serverRequests=($lines.Count - $offset);
+                   newReceipts=($files.Count - $before.Count)} |
+            ConvertTo-Json -Depth 6
+        return
+    }
     Read-RefreshState "($hold)('$Mode')" | Out-Null
     Invoke-RefreshAction 'click' @('--selector','button.primary') | Out-Null
     Wait-RefreshState 'window.__qc?.paused'

@@ -21,11 +21,13 @@ e01_race.py 复用 backend 的 pytest 隔离库夹具和架构组的等待点。
 
 | 场景 | 刷新后实际行为 |
 |---|---|
-| 新标签无导出意图 | 未请求导出或查询导出任务 |
+| 新标签未点击导出，原标签内刷新 | r2 尚未导出和已有成片时各测一次。两次都未提交或查询任务，未加载成片，数据库前后无变化 |
 | POST 已返回 202，页面尚未取得响应体 | 使用同一 export-r2 键重发一次，随后 GET 原任务并回放 |
 | 已取得任务 ID，首次轮询响应尚未交给页面 | 直接 GET 该任务，无新增 POST，正常回放 |
 
-故障通过临时暂停浏览器 fetch 交付真实响应触发，刷新会清除拦截。未模拟服务器成功或媒体文件。先上传十段、生成 r1、剪到 r2，初始查库仅 r1 一行。首次丢响应试验创建 r2，已知 ID 试验复用同一键。核对代理日志、页面资源请求、播放器、摘要与后端只读统计，两个场景均恢复同一 r2 ID、11 秒、摘要 5ebd6631…，两次查库均为 r1、r2 各一行，每行 epoch、结果、摘要、回执计数均为 1。再次独立复跑未增行。
+无意图对照不注入 fetch 拦截。先上传十段、生成 r1、剪到 r2，初始查库仅 r1 一行。打开新标签，同一标签直接刷新，等 r2 工程可操作后再观察两秒。刷新前后播放器均为空，代理未记录新的任务、编辑或成片请求。首次刷新前后的数据库统计文件逐字节相同，均只有 r1。
+
+两个中断点通过临时暂停浏览器 fetch 交付真实响应触发，刷新会清除拦截。首次丢响应试验创建 r2，已知 ID 试验复用同一键。核对代理日志、页面资源请求、播放器、摘要与后端只读统计，两个场景均恢复同一 r2 ID、11 秒、摘要 5ebd6631…。最后再用无意图新标签刷新。三次查库结果逐字节相同，均为 r1、r2 各一行，每行 epoch、结果、摘要、回执计数均为 1。
 
 共享 poll 序列另经前端函数模拟，仅接纳索引 0、5。前端组同批 browser.json、两版浏览器抽帧、下载文件和服务端回执已按任务 ID 交叉复核，四个抽帧点逐版匹配。模拟事件不代表真实网络中出现过矛盾版本。未测跨设备接续、服务重启、长时间断网、真实用户视频和生产负载。
 
@@ -41,11 +43,11 @@ $env:E01_CONTRACT = (Resolve-Path $contract).Path
 node --experimental-strip-types eval/e01_frontend.mjs ../frontend/docs/frontend/m1/e01.ts $contract "$src/manifest.json" ../architecture/contracts/recovery.json
 ~~~
 
-浏览器需独占空闲的 E01 实验环境。按 backend-import 的 E01.md 启动新临时库，前端 Vite 使用同一 Runtime 和端口配置，启动前设 FP_E01_TRACE=1。先在隔离页面上传本次十份合成文件，生成并回放 r1，剪掉开头一秒，停在 r2 未导出。以下 Port 为前端端口。每个脚本新建并关闭自己的 Orca 标签，其他标签不要同时提交任务。脚本非零即失败。每次 counts 的 r2 必须只有一行且 job_id 相同，registered、hashes、receipts 均为 1。
+浏览器需独占空闲的 E01 实验环境。按 backend-import 的 E01.md 启动新临时库，前端 Vite 使用同一 Runtime 和端口配置，启动前设 FP_E01_TRACE=1。先在隔离页面上传本次十份合成文件，生成并回放 r1，剪掉开头一秒，停在 r2 未导出。以下 Port 为前端端口。每次新建并关闭自己的 Orca 标签，其他标签不要同时提交任务。脚本非零即失败。首次 none 后必须仍只有 r1，lost 之后各次的 r2 必须只有一行且 job_id 相同，registered、hashes、receipts 均为 1。
 
 ~~~powershell
 & "$be/counts.ps1" -Runtime $Runtime
-foreach ($mode in 'lost','known') {
+foreach ($mode in 'none','lost','known','none') {
     & ./eval/e01_refresh.ps1 -Port $Port -Mode $mode -Receipts "$Runtime/receipts"
     & "$be/counts.ps1" -Runtime $Runtime
 }
