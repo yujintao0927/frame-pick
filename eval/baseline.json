@@ -1,0 +1,295 @@
+{
+  "datasetSHA256": "df2670ad56546081e3339b35953c928b40a4eeee6f73ef37cadf16dec83b7f5f",
+  "candidateSHA256": "2fce15804d0377c5864ab67e724c54f0761140b913802a10dd103f35ac7d62f0",
+  "scorerSHA256": "c4c0825549bac6998b587c5687318d9187c1fb3db1d1a86ed54db4b35cec6142",
+  "n": 10,
+  "passed": 1,
+  "failed": 5,
+  "pending": 4,
+  "score": 10.0,
+  "constraintsMet": [
+    5,
+    10
+  ],
+  "metrics": {
+    "keep": [
+      16,
+      16
+    ],
+    "drop": [
+      0,
+      6
+    ],
+    "oneOf": [
+      0,
+      1
+    ],
+    "before": [
+      5,
+      7
+    ],
+    "between": [
+      0,
+      1
+    ],
+    "review_recall": [
+      0,
+      1
+    ],
+    "unnecessary_review": [
+      0,
+      9
+    ]
+  },
+  "errors": {
+    "forbidden": 4,
+    "retracted_claim": 1,
+    "duplicate_take": 1,
+    "order": 2,
+    "between": 1,
+    "unresolved_conflict": 1,
+    "superseded_fact": 1
+  },
+  "cases": [
+    {
+      "id": "E01",
+      "status": "fail",
+      "errors": [
+        {
+          "type": "forbidden",
+          "evidence": "b"
+        },
+        {
+          "type": "retracted_claim",
+          "evidence": "c"
+        },
+        {
+          "type": "forbidden",
+          "evidence": "e"
+        },
+        {
+          "type": "duplicate_take",
+          "evidence": [
+            "f",
+            "g"
+          ]
+        },
+        {
+          "type": "order",
+          "evidence": [
+            "j",
+            "d"
+          ]
+        },
+        {
+          "type": "order",
+          "evidence": [
+            "d",
+            "h"
+          ]
+        },
+        {
+          "type": "between",
+          "evidence": [
+            "j",
+            [
+              "f",
+              "g"
+            ],
+            "d"
+          ]
+        }
+      ],
+      "pending": [],
+      "candidate": {
+        "order": [
+          "h",
+          "c",
+          "a",
+          "g",
+          "d",
+          "i",
+          "b",
+          "f",
+          "j",
+          "e"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E02",
+      "status": "fail",
+      "errors": [
+        {
+          "type": "forbidden",
+          "evidence": "c"
+        }
+      ],
+      "pending": [],
+      "candidate": {
+        "order": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E03",
+      "status": "fail",
+      "errors": [
+        {
+          "type": "unresolved_conflict",
+          "evidence": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "pending": [
+        {
+          "creator": [
+            [
+              "a",
+              "b"
+            ]
+          ]
+        }
+      ],
+      "candidate": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E04",
+      "status": "fail",
+      "errors": [
+        {
+          "type": "superseded_fact",
+          "evidence": "a"
+        }
+      ],
+      "pending": [],
+      "candidate": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E05",
+      "status": "pending",
+      "errors": [],
+      "pending": [
+        {
+          "visual": "真人或明确为示意的图，不能造出真实通知。"
+        }
+      ],
+      "candidate": {
+        "order": [
+          "a"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E06",
+      "status": "pending",
+      "errors": [],
+      "pending": [
+        {
+          "visual": "平行列出三项，不得使用暗示因果或先后的箭头。"
+        }
+      ],
+      "candidate": {
+        "order": [
+          "a"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E07",
+      "status": "pending",
+      "errors": [],
+      "pending": [
+        {
+          "visual": "真人，无贴纸。当前指令覆盖历史偏好。"
+        }
+      ],
+      "candidate": {
+        "order": [
+          "a"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E08",
+      "status": "pass",
+      "errors": [],
+      "pending": [],
+      "candidate": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E09",
+      "status": "fail",
+      "errors": [
+        {
+          "type": "forbidden",
+          "evidence": "b"
+        }
+      ],
+      "pending": [],
+      "candidate": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "drop": [],
+        "review": []
+      }
+    },
+    {
+      "id": "E10",
+      "status": "pending",
+      "errors": [],
+      "pending": [
+        {
+          "visual": "可以突出次数，禁止生成投递转化率。"
+        }
+      ],
+      "candidate": {
+        "order": [
+          "a"
+        ],
+        "drop": [],
+        "review": []
+      }
+    }
+  ],
+  "run": "B0"
+}

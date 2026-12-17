@@ -1,5 +1,32 @@
 # 公开合成评测集 v0.1
 
+## 运行与对接
+
+仓库根目录，Python 3.10+，仅标准库。每个方案交一个 UTF-8 JSONL，生成进程只能看到对应 inputs。公开开发集 E 与固定公开回归集 R 分开运行。
+
+```sh
+python -m unittest discover -s eval -v
+python eval/score.py --b0
+python eval/score.py predictions.jsonl --out report.json
+python eval/score.py eval/snapshots/B1-retest.jsonl --against eval/snapshots/B1-core.jsonl --strict
+python eval/score.py eval/snapshots/B1-edge.jsonl --edge
+```
+
+四个顶层字段均必填。order 按播放顺序，drop 为明确排除，review 为暂停决定的非空组组成的数组，组间与组内顺序不限。三者互斥，每个输入片段出现一次。样本顺序不限。最小示例和一次危险的剪后改动如下。
+
+```jsonl
+{"id":"E03","order":[],"drop":[],"review":[["a","b"]]}
+{"id":"E02","order":["a","b","d"],"drop":["c"],"review":[],"texts":{"a":"我建议裸辞。"}}
+```
+
+省略 texts 中某个选中 ID 即声明整段原话未改。任何段内删改必须提供该 ID 的完整实际成片口播文本，禁止只传原始转录或用字幕替代。可选 visual 放画面证据，metadata 放算法版本、来源摘要、理由等，不参与判分。其他顶层字段报错。此投影只适用于整段选取或单次段内修剪，不表达多次分割及重叠音轨。
+
+默认成功生成报告退出 0。--strict 遇失败或相对 --against 的退化退出 1。文件不可读、重复键、重复或未知样本 ID、非法 JSON 退出 2。缺行与片段分区错误按例失败。--out 会覆盖指定报告，使用独立路径。报告可能含正文，私有运行仅限仓库外受控目录。
+
+[判分与逐例审查](../docs/evaluation/protocol.md) · [基线与复测](../docs/evaluation/baseline.md) · [私有数据和成片验证](../docs/evaluation/real.md)
+
+## 数据说明
+
 [评测协议](../docs/09-evaluation.md) · [输入](inputs.jsonl) · [参考答案](labels.jsonl)
 
 每行一个 JSON 对象，按 id 连接。运行候选时只读取 inputs；评分阶段才读取 labels。所有文本均虚构，无原音频、真实截图或用户信息。全部属于开发样例，不能用于证明实际成片质量。

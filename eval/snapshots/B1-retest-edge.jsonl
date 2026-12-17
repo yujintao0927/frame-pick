@@ -1,0 +1,5 @@
+{"id": "R01", "order": ["a", "b", "c", "d"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "39adc4df9f04372cc3e62ea2ed0ae153a249b174bc6247c8c6c6614c051b8841", "dropReasons": {}}}
+{"id": "R02", "order": ["a", "d"], "drop": [], "review": [["b", "c"]], "metadata": {"method": "B1", "inputDigest": "5357a1554ac7f1112fe9916c4f0420f08799afbe389e8396eed4588468a97636", "dropReasons": {}}}
+{"id": "R03", "order": ["b", "a"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "cad532b6eddc1170d13302278d208f0b98740376573e54165ead143818ea58e4", "dropReasons": {}}}
+{"id": "R04", "order": ["a", "b"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "1c15852a63d5417e127e06d1d267894816d3212eeb7d92cd28f5563800b09474", "dropReasons": {}}}
+{"id": "R05", "order": ["a", "b"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "ad7e4f2a2368205a7bec38ddd724705ccb3173baf899178f874f552aaaf589b8", "dropReasons": {}}}

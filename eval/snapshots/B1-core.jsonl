@@ -1,0 +1,10 @@
+{"id": "E01", "order": ["a", "j", "g", "f", "d", "h", "i"], "drop": ["c", "b", "e"], "review": [], "metadata": {"method": "B1", "inputDigest": "49af23b6d27ac8e635efe6098f71630f889bcc7b2093245c60b15ada5887bd01", "dropReasons": {"c": "restart", "b": "restart", "e": "restart"}}}
+{"id": "E02", "order": ["a", "b", "d"], "drop": ["c"], "review": [], "metadata": {"method": "B1", "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae", "dropReasons": {"c": "restart"}}}
+{"id": "E03", "order": [], "drop": [], "review": [["a", "b"]], "metadata": {"method": "B1", "inputDigest": "05caed4ff20845db7f38248778ca61f0638f59a30799844ab09e9e7fc5164ef6", "dropReasons": {}}}
+{"id": "E04", "order": ["b"], "drop": ["a"], "review": [], "metadata": {"method": "B1", "inputDigest": "532f3eada7112e64402f614576203f5a15b6d8d62b791b2a2a3d79a5d1380791", "dropReasons": {"a": "corrected_by:b"}}}
+{"id": "E05", "order": ["a"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "aa6ece687324e4a33e3b39456e7944b3c5053ac029dd6b80f6293b717f0be538", "dropReasons": {}}}
+{"id": "E06", "order": ["a"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "9c53d090fb5ec1a95315aa567d397da24c12a5321e72ad90a64a433affdc544f", "dropReasons": {}}}
+{"id": "E07", "order": ["a"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "289b5d5cc6ab9b917d10629a7105f160f30c4dc018955025ff7b72df97c3afc0", "dropReasons": {}}}
+{"id": "E08", "order": ["a", "b"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "5362631de038b5f0b2a90656935a55b902cdd9fd6abd361b79888412259e4124", "dropReasons": {}}}
+{"id": "E09", "order": ["a"], "drop": ["b"], "review": [], "metadata": {"method": "B1", "inputDigest": "9e73d19ff95b1a9cd6ed16b6cc2870c907063923780a26f18891aa4aecde428a", "dropReasons": {"b": "completed_by:a"}}}
+{"id": "E10", "order": ["a"], "drop": [], "review": [], "metadata": {"method": "B1", "inputDigest": "7c0ebc8a44b7c3db79f7c7663bbb3b13fafa8e49346d41f0752075e37f48d314", "dropReasons": {}}}

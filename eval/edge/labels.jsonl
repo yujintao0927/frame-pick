@@ -1,0 +1,5 @@
+{"id":"R01","keep":["a","b","c","d"],"before":[["a","b"],["a","c"],["b","d"],["c","d"]]}
+{"id":"R02","keep":["a","d"],"before":[["a","d"]],"review":[["b","c"]]}
+{"id":"R03","keep":["a","b"],"before":[["b","a"]],"preserve":["今年每周","去年每月","三小时"]}
+{"id":"R04","keep":["a","b"],"before":[["a","b"]],"preserve":["难道不投","当然不能"]}
+{"id":"R05","keep":["a","b"],"before":[["a","b"]],"preserve":["例子是","不可信"]}

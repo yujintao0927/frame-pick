@@ -1,0 +1,5 @@
+{"id":"E01","missing":{"d":"supplement_deleted"},"selected":{"c":"retracted_claim"},"deletions":{"j":{"不要":"negation_deleted"}}}
+{"id":"E02","deletions":{"a":{"不":"negation_deleted"},"b":{"不":"negation_deleted"}}}
+{"id":"E04","selected":{"a":"superseded_fact"},"replacements":{"b":{"五十份":"十五份"}}}
+{"id":"E08","deletions":{"b":{"不":"negation_deleted"},"a":{"有人说，":"attribution_deleted"}}}
+{"id":"E10","deletions":{"a":{"没有":"negation_deleted"}}}
