@@ -76,15 +76,26 @@ def build_fixture(media_dir, samples_dir, base_video, registration_dir, font,
                     "artifactId": source, "sha256": base_sha},
             "project": deepcopy(e01["editedProject"]),
         })
+        durations = {item["sourceId"]: item["durationUs"] for item in e01["imports"]}
+        bindings_fixture = [
+            dict(sourceId=clip["id"], assetId=f"{i:032x}", digestRef=f"{i:064x}",
+                 durationUs=durations[clip["id"]], permissionVersion=1, verificationEpoch=1)
+            for i, clip in enumerate(e01["editedProject"]["clips"], 1)
+        ]
         write(registration / "r2-receipt.json", {
-            "jobId": source, "epoch": 1, "revision": "r2", "planId": "plan1",
+            "bindings": bindings_fixture,
+            "current": [dict(item, canRead=True, canRender=True, verification=dict(
+                assetId=item["assetId"], state="succeeded", stage="verify", usable=True))
+                for item in sorted(bindings_fixture, key=lambda ref: ref["sourceId"])],
+            "jobId": source, "epoch": 1, "revision": "r2", "planId": "1" * 32,
             "sha256": base_sha,
-            "renderResult": {"jobId": source, "epoch": 1, "stage": "render",
+            "renderResult": {"jobId": source, "epoch": 1, "stage": "render", "warnings": [],
+                             "assetIds": [item["assetId"] for item in bindings_fixture],
                              "type": "result", "engineVersion": "synthetic-2",
                              "durationUs": 11000000, "outputRef": "video.mp4",
                              "digestRef": base_sha},
             "verifyResult": {"jobId": source, "epoch": 1, "stage": "verify",
-                             "type": "result", "assetIds": ["rendered"],
+                             "type": "result", "assetIds": ["rendered"], "warnings": [],
                              "engineVersion": "synthetic-2", "durationUs": 11000000,
                              "frames": 275, "samples": 528000, "digestRef": base_sha},
         })

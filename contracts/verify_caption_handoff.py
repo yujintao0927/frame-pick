@@ -13,7 +13,6 @@ import sys
 
 from caption_trial_checks import binding_for, plan_id
 from e01_checks import require, same
-from verify_caption_report import read
 from verify_caption_trial import inspect_video, load_fixtures
 
 PROJECT = "synthetic-E01"
@@ -53,6 +52,29 @@ RESULT_KEYS = {
     "jobId", "revision", "baseRevision", "planId", "profileRef", "seq",
     "state", "stage", "artifactId", "sha256",
 }
+BACKEND_RECEIPT_KEYS = {
+    "jobId", "epoch", "revision", "planId", "bindings", "renderResult",
+    "verifyResult", "sha256", "current",
+}
+BACKEND_JOB_KEYS = {
+    "jobId", "baseRevision", "revision", "seq", "state", "stage",
+    "artifactId", "sha256",
+}
+BINDING_KEYS = {
+    "sourceId", "assetId", "digestRef", "durationUs", "permissionVersion",
+    "verificationEpoch",
+}
+HEX32 = re.compile(r"[0-9a-f]{32}")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def read(path):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), "DUPLICATE_KEY")
+        return obj
+
+    return json.loads(path.read_text(encoding="utf8"), object_pairs_hook=unique)
 
 
 def load_media(media_dir, font=None):
@@ -107,11 +129,12 @@ def check_request(media, words, rev, request, e01, captions, history, trial):
     require(isinstance(request["sourceArtifactId"], str)
             and IDENTIFIER.fullmatch(request["sourceArtifactId"])
             and request["sourceArtifactId"] != trial["base"]["artifactId"], "BASE_ARTIFACT")
+    require(request["jobId"] == f"trial-{rev}-{request['sourceArtifactId']}", "JOB")
     return binding, row
 
 
 def check_registration(folder, source, base_sha, trial, e01, digest):
-    """Cross-check optional backend ordinary r2 registration evidence."""
+    """Cross-check optional backend ordinary r2 registration evidence strictly."""
     folder = Path(folder)
     entry_path, receipt_path = folder / "r2.json", folder / "r2-receipt.json"
     require(entry_path.is_file() and receipt_path.is_file(), "MISSING_REGISTRATION")
@@ -119,30 +142,74 @@ def check_registration(folder, source, base_sha, trial, e01, digest):
     require(isinstance(entry, dict) and set(entry) == {"job", "project"}, "BASE_REGISTRATION")
     job, project = entry["job"], entry["project"]
     same(project, e01["editedProject"], "BASE_SNAPSHOT")
-    require(isinstance(job, dict) and job.get("jobId") == job.get("artifactId") == source
-            and job.get("revision") == job.get("baseRevision") == "r2"
-            and job.get("state") == "succeeded" and job.get("stage") == "verify"
-            and job.get("sha256") == base_sha
-            and type(job.get("seq")) is int and 0 < job["seq"] < 2**53,
+    require(isinstance(job, dict) and set(job) == BACKEND_JOB_KEYS, "BASE_REGISTRATION")
+    require(job["jobId"] == job["artifactId"] == source
+            and job["revision"] == job["baseRevision"] == "r2"
+            and job["state"] == "succeeded" and job["stage"] == "verify"
+            and job["sha256"] == base_sha
+            and type(job["seq"]) is int and 0 < job["seq"] < 2**53,
             "BASE_REGISTRATION")
 
     receipt = read(receipt_path)
-    require(isinstance(receipt, dict) and receipt.get("jobId") == source
-            and receipt.get("revision") == "r2" and receipt.get("sha256") == base_sha
-            and type(receipt.get("epoch")) is int and receipt["epoch"] > 0
-            and isinstance(receipt.get("planId"), str) and receipt["planId"],
+    require(isinstance(receipt, dict) and set(receipt) == BACKEND_RECEIPT_KEYS,
             "BASE_RECEIPT")
-    for stage, key in (("render", "renderResult"), ("verify", "verifyResult")):
-        result = receipt.get(key)
-        require(isinstance(result, dict) and result.get("jobId") == source
-                and result.get("stage") == stage and result.get("type") == "result"
-                and result.get("engineVersion") == "synthetic-2"
-                and result.get("durationUs") == 11000000
-                and result.get("digestRef") == base_sha, "BASE_RECEIPT")
-    require(receipt["renderResult"].get("outputRef") == "video.mp4", "BASE_RECEIPT")
-    require(receipt["verifyResult"].get("frames") == trial["base"]["frames"]
-            and receipt["verifyResult"].get("samples") == trial["base"]["samples"],
+    require(receipt["jobId"] == source and receipt["revision"] == "r2"
+            and receipt["sha256"] == base_sha
+            and type(receipt["epoch"]) is int and 0 < receipt["epoch"] < 2**53
+            and isinstance(receipt["planId"], str)
+            and HEX32.fullmatch(receipt["planId"]) is not None,
             "BASE_RECEIPT")
+    clips = project["clips"]
+    source_durations = {item["sourceId"]: item["durationUs"]
+                        for item in e01["imports"]}
+    bindings, current = receipt["bindings"], receipt["current"]
+    require(isinstance(bindings, list) and isinstance(current, list)
+            and len(bindings) == len(current) == len(clips), "BASE_RECEIPT")
+    asset_ids, by_source = [], {}
+    for clip, binding in zip(clips, bindings):
+        require(isinstance(binding, dict) and set(binding) == BINDING_KEYS,
+                "BASE_RECEIPT")
+        require(binding["sourceId"] == clip["id"] == clip["assetId"]
+                and isinstance(binding["sourceId"], str), "BASE_RECEIPT")
+        require(isinstance(binding["assetId"], str)
+                and HEX32.fullmatch(binding["assetId"]) is not None, "BASE_RECEIPT")
+        require(isinstance(binding["digestRef"], str)
+                and HEX64.fullmatch(binding["digestRef"]) is not None, "BASE_RECEIPT")
+        require(type(binding["durationUs"]) is int
+                and binding["durationUs"] == source_durations.get(binding["sourceId"]),
+                "BASE_RECEIPT")
+        require(all(type(binding[key]) is int and 0 < binding[key] < 2**53
+                    for key in ("permissionVersion", "verificationEpoch")),
+                "BASE_RECEIPT")
+        require(binding["sourceId"] not in by_source, "BASE_RECEIPT")
+        by_source[binding["sourceId"]] = binding
+        asset_ids.append(binding["assetId"])
+    require(len(set(asset_ids)) == len(asset_ids), "BASE_RECEIPT")
+    # Backend emits the current authorization audit in source ID order.
+    audit = []
+    for source_id in sorted(by_source):
+        binding = by_source[source_id]
+        audit.append({
+            **binding, "canRead": True, "canRender": True,
+            "verification": {"assetId": binding["assetId"], "stage": "verify",
+                             "state": "succeeded", "usable": True},
+        })
+    same(current, audit, "BASE_RECEIPT")
+
+    # Compare entire JSON objects to reject extra keys and bool/int aliases.
+    # The render follows clip order. Verification consumes only its output.
+    common = {
+        "type": "result", "epoch": receipt["epoch"], "jobId": source,
+        "warnings": [], "digestRef": base_sha, "engineVersion": "synthetic-2",
+        "durationUs": sum(clip["outUs"] - clip["inUs"] for clip in clips),
+    }
+    same(receipt["renderResult"], {
+        **common, "stage": "render", "assetIds": asset_ids, "outputRef": "video.mp4",
+    }, "BASE_RECEIPT")
+    same(receipt["verifyResult"], {
+        **common, "stage": "verify", "assetIds": ["rendered"],
+        "frames": trial["base"]["frames"], "samples": trial["base"]["samples"],
+    }, "BASE_RECEIPT")
     shipped = folder / "r2.mp4"
     if shipped.exists():
         require(shipped.is_file() and digest(shipped) == base_sha, "BASE_REGISTRATION")
@@ -162,6 +229,7 @@ def check_glyphs(reported, computed, count):
                 and type(entry["frame"]) is int and type(entry["matched"]) is int
                 and type(entry["expected"]) is int and entry["expected"] > 0,
                 "glyphs")
+        require(isinstance(entry["id"], str) and isinstance(entry["glyph"], str), "glyphs")
         return (entry["id"], entry["line"], entry["offset"], entry["glyph"], entry["frame"])
 
     for entry in reported:
@@ -195,9 +263,11 @@ def check_result_download(holder, request, trial, actual, rev):
                                   "ETag": '"' + actual + '"', "sha256": actual}, "DOWNLOAD")
 
 
+def full_row(keys):
+    return RUN_KEYS <= keys and keys - RUN_KEYS <= {"result", "download"}
+
+
 def check_report_run(media, digest, row, request, binding, trial, output, contract_row):
-    require(isinstance(row, dict) and RUN_KEYS <= set(row)
-            and set(row) - RUN_KEYS <= {"result", "download"}, "INVALID_RECEIPT")
     rev = request["revision"]
     for key in ("revision", "jobId", "planId", "sourceArtifactId", "baseVideoRevision",
                 "profileRef", "mediaCase", "displayText", "lines",
@@ -256,6 +326,7 @@ def check_report(media, digest, report, requests, bindings, trial, output):
     same([row.get("revision") if isinstance(row, dict) else None for row in runs],
          ["r2", "r3", "r4"], "RUNS")
 
+    require(all(full_row(set(row)) for row in runs), "INVALID_RECEIPT")
     results = {}
     for row in runs:
         rev = row["revision"]
@@ -313,14 +384,15 @@ def check_receipts(output, receipts_dir, requests, trial, report, results):
             for key in RECEIPT_COMPACT_FIELDS:
                 same(receipt[key], request[key], "RECEIPT_" + key)
             require(receipt["baseVideoRevision"] == "r2", "RECEIPT_BINDING")
-            check_result_download(receipt, request, trial, actual, rev)
-        elif RUN_KEYS <= keys and keys - RUN_KEYS <= {"result", "download"}:
-            row = {key: value for key, value in receipt.items()
-                   if key not in ("result", "download")}
-            same(row, report_runs[rev], "RECEIPT_ROW")
-            check_result_download(receipt, request, trial, actual, rev)
+        elif full_row(keys):
+            same({key: receipt[key] for key in RUN_KEYS},
+                 {key: report_runs[rev][key] for key in RUN_KEYS}, "RECEIPT_ROW")
         else:
             raise ValueError("INVALID_RECEIPT")
+        check_result_download(receipt, request, trial, actual, rev)
+        for key in ("result", "download"):
+            if key in receipt and key in report_runs[rev]:
+                same(receipt[key], report_runs[rev][key], "RECEIPT_" + key)
     return ["r2", "r3", "r4"]
 
 
@@ -369,6 +441,7 @@ def verify(media_dir, handoff_dir, output_dir, base=None, registration=None,
     report_path = output / "report.json"
     require(report_path.is_file(), "MISSING_REPORT")
     report = read(report_path)
+    require(isinstance(report, dict), "INVALID_REPORT")
     same(report.get("baseFile"), {
         "sha256": base_before, "pcmSHA256": base_pcm,
         "frames": trial["base"]["frames"], "samples": trial["base"]["samples"],

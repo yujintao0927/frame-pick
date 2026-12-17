@@ -60,6 +60,18 @@ backend `2e8173a` 的 `trial.py inputs` 产出 `base.mp4` 与 `r2.json`/`r3.json
 
 **格式核对与配合项。** 只读核对 backend `2e8173a` 的 `trial.py` 与 media-engine `3447d29` 的 `caption_trial.py`：单版请求 22 键、media `report.json` 顶层 11 键与每版 26 键均与校验器一致；用本机实际 backend 交接 JSON（`export-2580…`）和同源 media 实际输出目录跑通只读入口，得到 `306d16c910c8`、`a99fd2efcc3e`、`306d16c910c8` 三个成片摘要。main 提供的完整包 `fp-main-4eae506-c`/`-b` 同时含 `ordinary/`、`input/`、`output/`，两包均可带 `--registration` 通过；媒体组实际生成的独立回执目录也可作为 donor 通过（`receipts=['r2','r3','r4']`）。独立回执的生成与 `trial.py verify` 由 media-engine/backend 负责，架构只读入口同时接受媒体紧凑回执（11 字段加 `result`/`download`）和后端 `receipt` 提取的 26 键报告行两种形状，并分别核对实际成片与跨包替换。普通 `inputs` 输出目录自身不带登记回执，登记核对通过 `--registration` 指向同包 `ordinary/` 完成。
 
+### 两种回执与登记证据的严格复验
+
+后端 `8d195c9`（回执代码 `2db0f58`）与媒体 `52ef1c4` 在两套 E01 实物上联验，每包三版。每份紧凑回执有 13 键，含可选的 `download`。逐版用 `build_receipt` 在内存中计算的字段与磁盘回执一致。另将实际报告的 26 键行原样提取到临时目录，作为完整回执验证。两种格式均核对实际 MP4。每版 275 帧、528000 采样、62 字，最低逐字覆盖率 0.9821。
+
+- 本入口针对后端合成试验，任务名为 `trial-{revision}-{sourceArtifactId}`。普通登记的 `bindings` 按剪辑顺序匹配渲染素材，按来源 ID 排序的 `current` 逐项核对同一素材、摘要、时长、权限和验证代次。渲染与验证结果必须匹配登记任务、代次、所用素材和底片摘要。
+- 三行报告均检查字段集合。完整回执允许另带 `result`、`download`。报告和回执同时提供同一可选字段时，内容必须一致。重复 JSON 键、未知键、用布尔值冒充整数、错版下载和跨库串用均拒绝。
+- 两包均含独立回执时，可省略上方跨库命令的 `--receipt-dir` 和 `--receipt-handoff`。脚本按底片登记 ID 选择另一包做串用测试。用 b、c 各自的原始交接、登记和输出复跑，4 个端到端正例通过，53 个反例被拒绝。两包全部文件前后摘要一致。
+
+后端自带的 `test_trial_packages.py` 六例通过。另按实际 MP4 摘要核对两种回执共 12 次，逐项注入未知键、跨包来源、布尔序号与错误 ETag 共 48 次均被拒绝。两包各选三版，再向报告三行逐一加未知键，`select_receipt` 共 18 次均返回 `INVALID_REPORT`。
+
+此检查能发现证据间的矛盾。离线包没有可信签名，无法证明一整套相互一致的伪造登记来自指定数据库。普通导出计划 ID 仅检查格式，源素材摘要仅核对登记内的一致性。复验不查询业务库，也不重新渲染或替换实物。
+
 ## 复跑
 
 在 architecture 根目录执行 `python -B contracts/check.py` 和 `node contracts/check.mjs`。两端各接受 6 组正例并按预期拒绝 310 个反例，其中 [50 个新增反例](../../contracts/caption-trial-reject.json)覆盖错底片、换字体、重排换行、错帧、漏字、错版回执和下载等。静态校验只验证输入间的一致性。实测需另跑[离线脚本](../../contracts/verify_caption_trial.py)。

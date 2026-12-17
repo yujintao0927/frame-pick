@@ -6,6 +6,7 @@ media-engine independent receipts. Never modifies the supplied packages; all
 mixed cases use fresh temporary copies or mixed metadata directories.
 """
 import argparse
+from copy import deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,7 +14,8 @@ import shutil
 import tempfile
 
 from e01_checks import require
-from verify_caption_handoff import verify
+from verify_caption_handoff import check_receipts, check_registration, verify
+from verify_caption_trial import load_fixtures
 
 REVISIONS = ("r2", "r3", "r4")
 
@@ -75,10 +77,12 @@ def run(args):
         print(f"accepted {name}: source={result['sourceArtifactId'][:12]} "
               f"receipts={result.get('receipts')}")
 
-    def negative(name, func):
+    def negative(name, func, expected=None):
         try:
             result = func()
         except (ValueError, AssertionError) as exc:
+            if expected is not None and str(exc) != expected:
+                raise AssertionError(f"{name}: expected {expected}, got {exc}") from exc
             rejected.append((name, str(exc)))
             print(f"rejected {name}: {exc}")
         else:
@@ -101,6 +105,67 @@ def run(args):
     with tempfile.TemporaryDirectory(prefix="fp-handoff-cross-") as work:
         root = Path(work)
 
+        e01, _, _, trial = load_fixtures()
+        reg = root / "registration"
+        reg.mkdir()
+        shutil.copyfile(c_ordinary / "r2.json", reg / "r2.json")
+        evidence = read(c_ordinary / "r2-receipt.json")
+        other = read(b_ordinary / "r2-receipt.json")
+
+        def reject_field(name, original, path, value, target, check, reason):
+            data = deepcopy(original)
+            obj = data
+            for part in path[:-1]:
+                obj = obj[part]
+            obj[path[-1]] = value
+            target.write_text(json.dumps(data), encoding="utf8")
+            negative(name, check, reason)
+
+        def registration():
+            check_registration(reg, c_source, base_c, trial, e01, digest)
+
+        for path, value in [
+            (("unknown",), True),
+            (("planId",), "bad"),
+            (("bindings", 0, "unknown"), 1),
+            (("bindings", 0, "durationUs"), 1),
+            (("bindings", 0, "permissionVersion"), True),
+            (("bindings",), other["bindings"]),
+            (("current",), other["current"]),
+            (("current", 0), evidence["current"][1]),
+            (("current", 0, "canRender"), 1),
+            (("current", 0, "canRead"), False),
+            (("current", 0, "verificationEpoch"), True),
+            (("current", 0, "verification", "error"), None),
+            (("current", 0, "verification", "usable"), 1),
+            (("renderResult", "assetIds"), other["renderResult"]["assetIds"]),
+            (("renderResult", "epoch"), True),
+            (("renderResult", "unknown"), True),
+            (("verifyResult", "warnings"), ["error"]),
+            (("verifyResult", "frames"), 275.0),
+            (("verifyResult", "unknown"), True),
+        ]:
+            reject_field("registration_" + ".".join(map(str, path)), evidence, path,
+                         value, reg / "r2-receipt.json", registration, "BASE_RECEIPT")
+
+        shutil.copyfile(c_ordinary / "r2-receipt.json", reg / "r2-receipt.json")
+        reject_field("registration_job_unknown", read(c_ordinary / "r2.json"),
+                     ("job", "unknown"), True, reg / "r2.json", registration,
+                     "BASE_REGISTRATION")
+
+        for index, rev in enumerate(REVISIONS):
+            # An unknown field must invalidate even a non-target report row.
+            bad_report = deepcopy(c_report)
+            bad_report["runs"][index]["unknown"] = True
+            folder = root / ("report_" + rev)
+            folder.mkdir()
+            (folder / "report.json").write_text(json.dumps(bad_report), encoding="utf8")
+            for row in c_report["runs"]:
+                shutil.copyfile(c_output / row["file"], folder / row["file"])
+            negative("report_unknown_" + rev, lambda: verify(
+                media, c_handoff, folder, registration=c_ordinary, font=args.font),
+                "INVALID_RECEIPT")
+
         def mixed_registration(name, entry_from, receipt_from, package):
             folder = root / name
             folder.mkdir()
@@ -119,7 +184,7 @@ def run(args):
 
         receipt_dir = args.receipt_dir.resolve() if args.receipt_dir else None
         if receipt_dir is None:
-            for candidate in (c_output, b_output):
+            for candidate in (b_output, c_output):
                 if all((candidate / f"{rev}-receipt.json").is_file() for rev in REVISIONS):
                     receipt_dir = candidate
                     break
@@ -142,13 +207,19 @@ def run(args):
                 shutil.copytree(source_output, target)
                 return target
 
-            foreign = copied_output("c_with_foreign_receipts", c_output)
+            # Both packages may ship receipts. Never count self-replay as foreign.
+            donor_source = read(receipts["r2"])["sourceArtifactId"]
+            if donor_source == c_source:
+                target_input, target_output, target_reg = b_handoff, b_output, b_ordinary
+            else:
+                target_input, target_output, target_reg = c_handoff, c_output, c_ordinary
+            foreign = copied_output("foreign_receipts", target_output)
             for path in receipts.values():
                 shutil.copyfile(path, foreign / path.name)
-            negative("receipts_foreign_on_c", lambda: verify(
-                media, c_handoff, foreign, registration=c_ordinary, font=args.font))
-            negative("receipts_foreign_explicit_on_c", lambda: verify(
-                media, c_handoff, c_output, registration=c_ordinary,
+            negative("receipts_foreign", lambda: verify(
+                media, target_input, foreign, registration=target_reg, font=args.font))
+            negative("receipts_foreign_explicit", lambda: verify(
+                media, target_input, target_output, registration=target_reg,
                 receipts=receipt_dir, font=args.font))
 
             if donor_handoff is not None:
@@ -165,11 +236,72 @@ def run(args):
                 negative("donor_receipt_missing_r3", lambda: verify(
                     media, donor_handoff, partial, font=args.font))
 
-            if all((c_output / f"{rev}-receipt.json").is_file() for rev in REVISIONS):
-                swap = copied_output("c_receipt_r3_uses_donor", c_output)
+            if all((target_output / f"{rev}-receipt.json").is_file() for rev in REVISIONS):
+                swap = copied_output("r3_uses_donor", target_output)
                 shutil.copyfile(receipts["r3"], swap / "r3-receipt.json")
-                negative("package_c_r3_receipt_replaced_by_donor", lambda: verify(
-                    media, c_handoff, swap, registration=c_ordinary, font=args.font))
+                negative("r3_receipt_replaced_by_donor", lambda: verify(
+                    media, target_input, swap, registration=target_reg, font=args.font))
+
+        # Exercise the exact report rows as independent receipts. Only metadata
+        # is copied. Both original reports and all MP4s passed verify() above.
+        rows = root / "rows"
+        rows.mkdir()
+        requests = {rev: read(c_handoff / f"{rev}.json") for rev in REVISIONS}
+        results = {r["revision"]: {"sha256": digest(c_output / r["file"])}
+                   for r in c_report["runs"]}
+        for row in c_report["runs"]:
+            (rows / (row["revision"] + "-receipt.json")).write_text(
+                json.dumps(row), encoding="utf8")
+        positive("full_rows", lambda: verify(
+            media, c_handoff, c_output, registration=c_ordinary, receipts=rows, font=args.font))
+
+        def receipt_check():
+            check_receipts(c_output, rows, requests, trial, c_report, results)
+
+        target = rows / "r3-receipt.json"
+        full = c_report["runs"][1]
+        for path, value, reason in [
+            (("unknown",), 0, "INVALID_RECEIPT"),
+            (("glyphs", 0, "unknown"), True, "RECEIPT_ROW"),
+            (("minGlyphCoverage",), 0, "RECEIPT_ROW"),
+            (("jobId",), b_report["runs"][1]["jobId"], "RECEIPT_ROW"),
+            (("result",), {}, "RESULT"),
+            (("download",), {}, "DOWNLOAD"),
+        ]:
+            reject_field("full_" + ".".join(map(str, path)), full, path, value,
+                         target, receipt_check, reason)
+        compact_path = c_output / "r3-receipt.json"
+        if compact_path.is_file():
+            compact = read(compact_path)
+            if "result" in compact and "glyphs" not in compact:
+                # Optional projections must be checked when present on either side.
+                without_download = {k: v for k, v in compact.items() if k != "download"}
+                target.write_text(json.dumps(without_download), encoding="utf8")
+                receipt_check()
+                extended = dict(full, result=compact["result"])
+                target.write_text(json.dumps(extended), encoding="utf8")
+                receipt_check()
+                augmented = deepcopy(c_report)
+                augmented["runs"][1]["result"] = dict(compact["result"], seq=1 + compact["result"]["seq"])
+                negative("inconsistent_result_seq", lambda: check_receipts(
+                    c_output, rows, requests, trial, augmented, results), "RECEIPT_result")
+                for path, value, reason in [
+                    (("unknown",), 0, "INVALID_RECEIPT"),
+                    (("frames",), 275, "INVALID_RECEIPT"),
+                    (("result", "unknown"), 0, "RESULT"),
+                    (("result", "seq"), True, "RESULT"),
+                    (("result", "sha256"), base_c, "RESULT"),
+                    (("result", "artifactId"), b_report["runs"][1]["jobId"], "RESULT"),
+                    (("download", "unknown"), True, "DOWNLOAD"),
+                    (("download", "X-Revision"), "r4", "DOWNLOAD"),
+                    (("download", "ETag"), base_c, "DOWNLOAD"),
+                ]:
+                    if path[0] == "download" and "download" not in compact:
+                        continue
+                    reject_field("compact_" + ".".join(map(str, path)), compact,
+                                 path, value, target, receipt_check, reason)
+                target.write_text('{"revision":"r3",' + json.dumps(compact)[1:], encoding="utf8")
+                negative("duplicate_key", receipt_check, "DUPLICATE_KEY")
 
         after = {str(path): snapshot(path) for path in originals}
         require(before == after, "ORIGINAL_PACKAGE_CHANGED")
