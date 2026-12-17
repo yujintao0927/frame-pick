@@ -1,13 +1,15 @@
 import {sha256} from './e01.ts'
+import {canRender} from './history.ts'
 
 export type Intent = {
   projectId:string,revision:string,key:string,body:{kind:'export',baseRevision:string},jobId?:string
 }
 export function intentFor(revision:string):Intent {
+  if(!canRender(revision))throw Error('此字幕快照没有可导出的成片')
   return {projectId:'synthetic-E01',revision,key:'export-'+revision,body:{kind:'export',baseRevision:revision}}
 }
 export function restoreIntent(raw:string|null,revision:string):Intent|null {
-  if(!raw)return null
+  if(!raw||!canRender(revision))return null
   let saved
   try{saved=JSON.parse(raw)}catch{return null}
   const intent=intentFor(revision)

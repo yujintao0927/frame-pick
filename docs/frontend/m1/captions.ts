@@ -43,7 +43,8 @@ export function captionPlan(project:Project,cross:boolean,change?:Correction) {
   validateProject(project)
   const anchors=cross?[...fixture.cross.references,...fixture.references.filter(ref=>ref.clipId!=='a')]:fixture.references
   const words=cross?[...fixture.cross.words,...fixture.words.filter(w=>w.transcriptRef!=='mock-a')]:fixture.words
-  const references=change?correct(project,anchors,change):anchors
+  const references=change?correct(project,anchors,change):
+    anchors.map(ref=>project.caption?.id===ref.id?project.caption:ref)
   const visible:Cue[]=[],orphanIds:string[]=[],cutWords:string[]=[]
   const wordProjections:ReturnType<typeof projectWord>[]=[]
   for(const ref of references){

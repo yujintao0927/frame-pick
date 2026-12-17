@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$Output,
     [int]$Port = 18764,
-    [switch]$Recovery
+    [switch]$Recovery,
+    [switch]$History
 )
 $ErrorActionPreference = 'Stop'
 $cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
@@ -65,6 +66,7 @@ $puts = Read-E01Result "performance.getEntriesByType('resource').filter(e=>e.nam
 if ($puts -ne 39) { throw "Expected 39 remaining PUTs, saw $puts" }
 if ($Recovery) {
     . "$PSScriptRoot/recovery-check.ps1"
+    if ($History) { . "$PSScriptRoot/history-check.ps1" }
     return
 }
 Select-E01Control 'button.primary'
@@ -89,3 +91,4 @@ foreach ($version in $record.artifacts) {
     if ((Get-FileHash -LiteralPath $file).Hash -ne $version.sha256) { throw 'Digest mismatch' }
 }
 Write-Output "E01 PASS. Evidence directory $Output. Orca tab $page"
+if ($History) { . "$PSScriptRoot/history-check.ps1" }

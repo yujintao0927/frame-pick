@@ -1,7 +1,8 @@
 import type {Job, Verification, UploadState} from './upload.ts'
+import {checkSnapshot,type Caption,type CaptionEdit,type Receipt} from './history.ts'
 export type Sources = Record<string,{digestRef:string,ref:string,text:string}>
 export type Clip = {id:string,assetId:string,startUs:number,inUs:number,outUs:number}
-export type Project = {projectId:string,revision:string,clips:Clip[]}
+export type Project = {projectId:string,revision:string,clips:Clip[],caption?:Caption}
 type Part = {n:number,bytes:number,sha256:string}
 export type Upload = {
   uploadId:string,sourceId:string,state:UploadState,sha256:string,partSize:number,
@@ -43,9 +44,10 @@ export async function transfer(file:File,size:number,parts:Part[],
 }
 
 export function validateProject(p:Project) {
-  const edited=p.revision==='r2'
-  if(p.projectId!=='synthetic-E01'||(!edited&&p.revision!=='r1')||
-    p.clips.map(c=>c.id).join('')!=='ajgdhi'||p.clips.length!==6)
+  checkSnapshot(p)
+  const edited=p.revision!=='r1'
+  if(p.projectId!=='synthetic-E01'||
+    p.clips.length!==6||p.clips.some((c,i)=>c.id!=='ajgdhi'[i]))
     throw Error('E01 工程或选段顺序不符')
   let start=0
   for(const clip of p.clips){
@@ -116,7 +118,7 @@ export const api={
   generate:()=>post<Project>('/generate',{},'generate-e01'),
   head:()=>request<Project>(''),
   revision:(r:string)=>request<Project>('/revisions/'+id(r)),
-  edit:(body:ReturnType<typeof cut>)=>post<{revision:string,parentId:string,groupId:string}>('/edits',body,body.groupId),
+  edit:(body:ReturnType<typeof cut>|CaptionEdit,key=body.groupId)=>post<Receipt>('/edits',body,key),
   export:({body,key}:{body:unknown,key:string})=>post<{jobId:string}>('/jobs',body,key),
   render:(j:string)=>request<Render>('/jobs/'+id(j)),
   artifact:(a:string)=>root+'/artifacts/'+id(a)

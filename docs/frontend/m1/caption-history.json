@@ -1,0 +1,87 @@
+{
+  "projectId": "synthetic-E01",
+  "simulated": true,
+  "reviewOnly": true,
+  "save": {
+    "baseRevision": "r2",
+    "groupId": "mock-pdf",
+    "commands": [{"op":"correctCaption","captionId":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文件是否能打开。"}]
+  },
+  "undo": {
+    "baseRevision": "r3",
+    "groupId": "undo-mock-pdf",
+    "commands": [{"op":"correctCaption","captionId":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文牛是否能打开。"}]
+  },
+  "saveReceipt": {
+    "projectId": "synthetic-E01",
+    "revision": "r3",
+    "parentId": "r2",
+    "groupId": "mock-pdf",
+    "clipMap": {"a":["a"],"j":["j"],"g":["g"],"d":["d"],"h":["h"],"i":["i"]},
+    "orphanIds": [],
+    "invalidated": {"oldUs":[[7137000,8917000]],"newUs":[[7137000,8917000]]},
+    "preview": {"revision":"r3","state":"pending"}
+  },
+  "undoReceipt": {
+    "projectId": "synthetic-E01",
+    "revision": "r4",
+    "parentId": "r3",
+    "groupId": "undo-mock-pdf",
+    "clipMap": {"a":["a"],"j":["j"],"g":["g"],"d":["d"],"h":["h"],"i":["i"]},
+    "orphanIds": [],
+    "invalidated": {"oldUs":[[7137000,8917000]],"newUs":[[7137000,8917000]]},
+    "preview": {"revision":"r4","state":"pending"}
+  },
+  "r3": {
+    "schemaVersion": 1,
+    "projectId": "synthetic-E01",
+    "revision": "r3",
+    "timeUnit": "us",
+    "clips": [
+      {"id":"a","assetId":"a","inUs":1000000,"outUs":2000000,"startUs":0},
+      {"id":"j","assetId":"j","inUs":0,"outUs":2000000,"startUs":1000000},
+      {"id":"g","assetId":"g","inUs":0,"outUs":2000000,"startUs":3000000},
+      {"id":"d","assetId":"d","inUs":0,"outUs":2000000,"startUs":5000000},
+      {"id":"h","assetId":"h","inUs":0,"outUs":2000000,"startUs":7000000},
+      {"id":"i","assetId":"i","inUs":0,"outUs":2000000,"startUs":9000000}
+    ],
+    "overlays": [],
+    "caption": {"id":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文件是否能打开。","styleRef":"mock-footer-v1"}
+  },
+  "r4": {
+    "schemaVersion": 1,
+    "projectId": "synthetic-E01",
+    "revision": "r4",
+    "timeUnit": "us",
+    "clips": [
+      {"id":"a","assetId":"a","inUs":1000000,"outUs":2000000,"startUs":0},
+      {"id":"j","assetId":"j","inUs":0,"outUs":2000000,"startUs":1000000},
+      {"id":"g","assetId":"g","inUs":0,"outUs":2000000,"startUs":3000000},
+      {"id":"d","assetId":"d","inUs":0,"outUs":2000000,"startUs":5000000},
+      {"id":"h","assetId":"h","inUs":0,"outUs":2000000,"startUs":7000000},
+      {"id":"i","assetId":"i","inUs":0,"outUs":2000000,"startUs":9000000}
+    ],
+    "overlays": [],
+    "caption": {"id":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文牛是否能打开。","styleRef":"mock-footer-v1"}
+  },
+  "edits": [
+    {"key":"save-pdf","body":"save","status":200,"receipt":"saveReceipt","head":"r3"},
+    {"key":"save-pdf","body":"save","status":200,"receipt":"saveReceipt","head":"r3"},
+    {"key":"save-pdf","body":"undo","status":409,"code":"KEY_CONFLICT","head":"r3"},
+    {"key":"tab-b","body":"save","status":409,"code":"REVISION_CONFLICT","currentRevision":"r3","head":"r3"},
+    {"key":"undo-pdf","body":"undo","status":200,"receipt":"undoReceipt","head":"r4"},
+    {"key":"undo-pdf","body":"undo","status":200,"receipt":"undoReceipt","head":"r4"},
+    {"key":"save-pdf","body":"save","status":200,"receipt":"saveReceipt","head":"r4"},
+    {"key":"tab-c","body":"undo","status":409,"code":"REVISION_CONFLICT","currentRevision":"r4","head":"r4"}
+  ],
+  "history": ["r1","r2","r3","r4"],
+  "renders": [
+    {"revision":"r2","baseVideoRevision":"r2","mediaCase":"r2-regular","displayText":"第三步，复查 PDF 文牛是否能打开。","frames":[179,223],"showOnHead":false},
+    {"revision":"r3","baseVideoRevision":"r2","mediaCase":"r2-corrected","displayText":"第三步，复查 PDF 文件是否能打开。","frames":[179,223],"showOnHead":false},
+    {"revision":"r4","baseVideoRevision":"r2","mediaCase":"r2-regular","displayText":"第三步，复查 PDF 文牛是否能打开。","frames":[179,223],"showOnHead":true}
+  ],
+  "exports": [
+    {"body":{"kind":"export","baseRevision":"r3"},"status":422,"code":"INVALID_EXPORT"},
+    {"body":{"kind":"export","baseRevision":"r4"},"status":422,"code":"INVALID_EXPORT"}
+  ]
+}

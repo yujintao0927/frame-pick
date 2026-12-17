@@ -5,12 +5,15 @@ import {delay,refresh,selectFiles,type Row} from './importer.ts'
 import {canExport,canProcess} from './upload.ts'
 import {intentFor,restoreIntent,resolveJob,verifiedBlob,type Intent} from './recovery.ts'
 import {captionAt,captionPlan,correction,frameUs,originalPdf} from './captions.ts'
+import {canInstall,canRender,captionChange,checkReceipt,conflictReason,type Receipt} from './history.ts'
 import './studio.css'
 
 type Local = {captions:Record<string,string>,pictures:Record<string,boolean>,locked:boolean,corrected:boolean}
 const initial:Local={captions:{},pictures:{},locked:false,corrected:false}
 type Version = {revision:string,jobId:string,artifactId:string,sha256:string}
 type Evidence = {before?:Project,after?:Project,edit?:ReturnType<typeof cut>,receipt?:unknown,
+  captionWrite?:{request:ReturnType<typeof captionChange>,receipt:Receipt,current:string},
+  snapshot?:Project,conflict?:{status:number,code:string,currentRevision?:string},
   stale?:{received:string,current:string,accepted:boolean},artifacts:Version[]}
 const evidence:Evidence & {uploads:Record<string,string[]>}={artifacts:[],uploads:{}}
 const modes=['看片','文稿','多轨']
@@ -23,6 +26,8 @@ function Studio(){
   const [problem,setProblem]=useState('')
   const [pause,setPause]=useState(false)
   const [project,setProject]=useState<Project>()
+  const [past,setPast]=useState<Project>()
+  const writeKey=useRef('')
   const [artifact,setArtifact]=useState<{revision:string,url:string}>()
   useEffect(()=>()=>{if(artifact)URL.revokeObjectURL(artifact.url)},[artifact])
   const storage=useRef('')
@@ -107,15 +112,17 @@ function Studio(){
   }
   function install(p:Project){
     validateProject(p)
-    if(revision.current==='r2'&&p.revision==='r1')return
+    if(!canInstall(revision.current,p.revision))return
     if(revision.current!==p.revision){
       setArtifact(undefined);setFrame(-1);setCross(false)
       select('a');save([initial]);setDraft('')
+      setPast(undefined);writeKey.current=''
     }
     revision.current=p.revision
     setProject(p)
     if(p.revision==='r1')evidence.before=p
-    else evidence.after=p
+    else if(p.revision==='r2')evidence.after=p
+    else evidence.snapshot=p
   }
   useEffect(()=>{void run(async()=>{
     const response=await fetch('/e01-manifest',{cache:'no-store'})
@@ -127,6 +134,10 @@ function Studio(){
     try{
       const head=await api.head()
       install(head)
+      if(!canRender(head.revision)){
+        setNote('已恢复 '+head.revision+' 的字幕快照，当前版本没有成片')
+        return
+      }
       const refs=head.clips.flatMap(c=>now[c.assetId]?.checked??[])
       if(refs.length!==head.clips.length||!canExport(refs))return
       const saved=restoreIntent(sessionStorage.getItem(storage.current),head.revision)
@@ -137,6 +148,7 @@ function Studio(){
 
   async function renderVersion(p:Project,intent:Intent=intentFor(p.revision)){
     const r=p.revision
+    if(!canRender(r)||r!==revision.current)throw Error('只能导出当前的底片版本')
     setNote('正在请求 '+r+' 的固定版本导出')
     sessionStorage.setItem(storage.current,JSON.stringify(intent))
     const jobId=await resolveJob(intent,api.export)
@@ -184,25 +196,50 @@ function Studio(){
       setNote('另一页已保存新版本，未提交旧操作')
       return
     }
-    const receipt=await api.edit(body).catch(async error=>{
-      const latest=validateProject(await api.head())
-      const conflict=error instanceof ApiError&&error.status===409
-      if(!conflict&&latest.revision===p.revision)throw error
-      install(latest)
-      const reason=conflict
-        ?error.code==='KEY_CONFLICT'?'提交编号已用于其他修改，本次修改未保存':'版本冲突，本次修改未保存'
-        :'未收到编辑回执，本次提交结果未确认'
-      setNote(reason+'。已核对当前版本 '+latest.revision+'，没有重复提交')
-      return null
-    })
+    const receipt=await api.edit(body).catch(error=>reconcile(p,error))
     if(!receipt)return
     if(receipt.revision!=='r2'||receipt.parentId!==p.revision||receipt.groupId!==body.groupId)
       throw Error('编辑回执与提交不符')
     evidence.edit=body;evidence.receipt=receipt
     const next=validateProject(await api.revision(receipt.revision))
     if(next.revision!==receipt.revision)throw Error('工程版本不符')
-    install(next)
-    setNote('已保存 r2。请导出并回放 11 秒版本')
+    const latest=validateProject(await api.head())
+    if(!canInstall(next.revision,latest.revision))throw Error('当前工程早于已保存版本')
+    install(latest)
+    setNote(latest.revision==='r2'?'已保存 r2。请导出并回放 11 秒版本':'工程已更新至 '+latest.revision)
+  }
+  async function reconcile(p:Project,error:unknown){
+    const latest=validateProject(await api.head())
+    const conflict=error instanceof ApiError&&error.status===409
+    if(!conflict&&latest.revision===p.revision)throw error
+    const reason=conflict
+      ?conflictReason(error,latest.revision)
+      :'未收到编辑回执，本次提交结果未确认'
+    if(conflict)evidence.conflict={status:error.status,code:error.code,currentRevision:error.currentRevision}
+    install(latest)
+    setNote(reason+'。已核对当前版本 '+revision.current+'，没有重复提交')
+    return null
+  }
+  async function readVersion(id:string){
+    const snapshot=validateProject(await api.revision(id))
+    if(snapshot.revision!==id)throw Error('历史快照的版本不符')
+    return snapshot
+  }
+  async function writeCaption(p:Project){
+    const request=captionChange(p.revision)
+    // Independent tabs are independent attempts. A retry in this tab keeps its original key.
+    if(!writeKey.current)writeKey.current=crypto.randomUUID()
+    setNote(p.revision==='r2'?'正在保存字幕显示文字…':'正在追加撤销版本…')
+    const receipt=await api.edit(request,writeKey.current).catch(error=>reconcile(p,error))
+    if(!receipt)return
+    const target=checkReceipt(receipt,p.revision)
+    await readVersion(target)
+    const head=validateProject(await api.head())
+    if(!canInstall(target,head.revision))throw Error('当前工程早于字幕回执，请重新核对')
+    evidence.captionWrite={request,receipt,current:head.revision}
+    install(head)
+    setNote(head.revision!==target?'收到 '+target+' 回执，当前已是 '+head.revision+'，保留最新版':
+      target==='r3'?'字幕纠错已保存到 r3，未生成新成片':'已追加 r4 恢复原字幕，r3 仍可回查')
   }
   async function replayOld(){
     const old=await api.revision('r1')
@@ -251,12 +288,32 @@ function Studio(){
         install(p);await renderVersion(p)
       })}>生成并预览 E01</button>:<>
         <strong>{project.revision}　{project.clips.map(c=>c.id).join(' · ')}</strong>
-        <button disabled={busy||!ready||project.revision!=='r1'} onClick={()=>run(()=>applyCut(project))}>剪掉开头 1 秒</button>
-        <button className="primary" disabled={busy||!ready} onClick={()=>run(()=>renderVersion(project))}>导出并回放 {project.revision}</button>
-        {project.revision==='r2'&&<button disabled={busy} onClick={()=>run(replayOld)}>回查旧版本</button>}
+        {canRender(project.revision)&&<>
+          <button disabled={busy||!ready||project.revision!=='r1'} onClick={()=>run(()=>applyCut(project))}>剪掉开头 1 秒</button>
+          <button className="primary" disabled={busy||!ready} onClick={()=>run(()=>renderVersion(project))}>导出并回放 {project.revision}</button>
+          {project.revision==='r2'&&<button disabled={busy} onClick={()=>run(replayOld)}>回查旧版本</button>}
+        </>}
       </>}
     </div>
     {project&&<>
+      {project.caption?<section className="snapshot" data-revision={project.revision}>
+        <strong>已保存的字幕 · {project.revision}</strong>
+        <p className="saved-text">{project.caption.displayText}</p>
+        <p>模拟原话　{originalPdf}</p>
+        <p>此版本只有字幕快照，没有可播放或下载的新成片。</p>
+        <div className="tools">
+          {project.revision==='r3'&&<button className="undo-caption" disabled={busy}
+            onClick={()=>run(()=>writeCaption(project))}>撤销已保存的纠错</button>}
+          {['r2','r3','r4'].filter(id=>id!==project.revision&&canInstall(id,project.revision)).map(id=>
+            <button key={id} data-history={id} disabled={busy} aria-pressed={past?.revision===id}
+              onClick={()=>run(async()=>setPast(await readVersion(id)))}>查看 {id}</button>)}
+        </div>
+        {past&&<div className="past" data-revision={past.revision}>
+          <small>历史对照 · {past.revision}　当前仍为 {project.revision}</small>
+          <p>{past.caption?.displayText??originalPdf}</p>
+          <button onClick={()=>setPast(undefined)}>收起对照</button>
+        </div>}
+      </section>:<>
       <div className={'work mode'+mode}>
         <section>
           <div className="frame" data-frame={frame} data-revision={project.revision}>
@@ -276,12 +333,12 @@ function Studio(){
         <aside>
           <strong>本地演练 · 不写入导出</strong>
           <p>选中 {selected}　{textFor(selected)}</p>
-          <input type="text" aria-label="字幕草稿" placeholder="输入字幕草稿" value={draft} onChange={e=>setDraft(e.target.value)}/>
+          <input type="text" disabled={busy} aria-label="字幕草稿" placeholder="输入字幕草稿" value={draft} onChange={e=>setDraft(e.target.value)}/>
           <div className="tools">
-            <button disabled={!draft.trim()} onClick={()=>{save([...history,{...edits,captions:{...edits.captions,[selected]:draft}}]);setDraft('')}}>改字幕</button>
-            <button disabled={edits.locked} onClick={()=>save([...history,{...edits,pictures:{...edits.pictures,[selected]:!edits.pictures[selected]}}])}>换图</button>
-            <button aria-pressed={edits.locked} onClick={()=>save([...history,{...edits,locked:!edits.locked}])}>{edits.locked?'解除画面锁定':'锁定画面'}</button>
-            <button disabled={history.length===1} onClick={()=>save(history.slice(0,-1))}>撤销本地修改</button>
+            <button disabled={busy||!draft.trim()} onClick={()=>{save([...history,{...edits,captions:{...edits.captions,[selected]:draft}}]);setDraft('')}}>改字幕</button>
+            <button disabled={busy||edits.locked} onClick={()=>save([...history,{...edits,pictures:{...edits.pictures,[selected]:!edits.pictures[selected]}}])}>换图</button>
+            <button disabled={busy} aria-pressed={edits.locked} onClick={()=>save([...history,{...edits,locked:!edits.locked}])}>{edits.locked?'解除画面锁定':'锁定画面'}</button>
+            <button disabled={busy||history.length===1} onClick={()=>save(history.slice(0,-1))}>撤销本地修改</button>
           </div>
           <small>候选 · 第二步备用录制 f　历史 {history.length-1}</small>
           {plan&&<div className="review">
@@ -296,7 +353,7 @@ function Studio(){
             <p className="original">模拟原话　{originalPdf}</p>
             <div className="tools">
               <button disabled={!src||fileUs==null} onClick={()=>seek('h',fileUs??undefined)}>定位错字</button>
-              {project.revision==='r2'&&<button disabled={!src||!!edits.captions.h||edits.corrected}
+              {project.revision==='r2'&&<button className="correct-caption" disabled={busy||!src||!!edits.captions.h||edits.corrected}
                 onClick={()=>{
                   if(cue?.id!=='pdf')seek('h',fileUs??undefined)
                   save([...history,{...edits,corrected:true}])
@@ -305,6 +362,10 @@ function Studio(){
               </button>}
             </div>
             <small>{edits.captions.h?'请先撤销 h 的整段字幕草稿。':''}仅预览显示文字。切换工程版本或刷新会清空本地演练。</small>
+          </div>}
+          {project.revision==='r2'&&edits.corrected&&!edits.captions.h&&<div className="review">
+            <button className="save-caption" disabled={busy} onClick={()=>run(()=>writeCaption(project))}>保存字幕纠错</button>
+            <p>只保存 PDF 句的显示文字。进入 r3 后其他本地演练会清空。</p>
           </div>}
         </aside>
       </div>
@@ -316,6 +377,7 @@ function Studio(){
       {mode===2&&['字幕','原声'].map(track=><div className="clips" key={track}>
         {project.clips.map(c=><button key={c.id} style={{flexGrow:c.outUs-c.inUs}} onClick={()=>seek(c.id)}>{track} {c.id}</button>)}
       </div>)}
+      </>}
       <details><summary>联调记录</summary><pre>{JSON.stringify(evidence,null,2)}</pre></details>
     </>}
   </main>
