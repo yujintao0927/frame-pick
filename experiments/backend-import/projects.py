@@ -1,6 +1,7 @@
 """Single-owner E01 experiment. Routes installed only by the loopback launcher."""
 from contextlib import contextmanager
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -429,8 +430,6 @@ def run_export(command, evidence_dir=None):
             saved_count = db.execute("UPDATE exports SET state='succeeded',result=%s,digest=%s,evidence=%s,"
                        "seq=seq+1,deadline=NULL WHERE id=%s AND epoch=%s AND state='running' "
                        "AND deadline>clock_timestamp()", (output,checksum,Jsonb(evidence),job,epoch)).rowcount
-        if saved_count and evidence_dir:
-            (evidence_dir / (job+".json")).write_text(json.dumps(evidence), encoding="utf8")
     except (Refused, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         code = str(exc) if isinstance(exc, Refused) else "CHILD_IO"
         with connect() as db:
@@ -442,3 +441,20 @@ def run_export(command, evidence_dir=None):
             db.execute("UPDATE exports SET state=%s,code=%s,seq=seq+1,deadline=NULL "
                        "WHERE id=%s AND epoch=%s AND state='running' AND deadline>clock_timestamp()",
                        ("cancelled" if code == "CANCELLED" else "failed",code,job,epoch))
+        return
+
+    # The transaction already committed the artifact and its authoritative receipt.
+    # Publish the optional local copy only once it has been closed successfully.
+    if saved_count and evidence_dir:
+        try:
+            target = evidence_dir / (job+".json")
+            with TemporaryDirectory(dir=evidence_dir) as staging:
+                partial = Path(staging) / target.name
+                content = json.dumps(evidence)
+                if partial.write_text(content, encoding="utf8") != len(content):
+                    raise OSError("Incomplete receipt copy")
+                partial.replace(target)
+        except OSError as exc:
+            logging.getLogger(__name__).warning(
+                "RECEIPT_COPY_FAILED jobId=%s epoch=%s state=succeeded errno=%s",
+                job, epoch, exc.errno)
