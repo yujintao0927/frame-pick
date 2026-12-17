@@ -26,15 +26,20 @@ class Position:
     epoch: int
 
 
-def play(position, project, ids, grant, window, read):
-    if not grant or grant["canRead"] is not True or grant["assetId"] != position.asset:
+def validate_position(position, project, ids, grant, window):
+    if not grant or grant.get("canRead") is not True or grant.get("assetId") != position.asset:
         raise ValueError("ACCESS")
+    versions = (position.permission, position.epoch, grant.get("permissionVersion"),
+                grant.get("verificationEpoch"))
+    if any(type(v) is not int or not 0 < v < 2**53 for v in versions):
+        raise ValueError("STALE")
     if (position.revision != project["revision"]
             or position.permission != grant["permissionVersion"]
             or position.epoch != grant["verificationEpoch"]):
         raise ValueError("STALE")
-    if grant["verification"] != dict(assetId=position.asset, stage="verify",
-                                     state="succeeded", usable=True):
+    verification = grant.get("verification")
+    if (not isinstance(verification, dict) or verification.get("usable") is not True
+            or verification != dict(assetId=position.asset, stage="verify", state="succeeded", usable=True)):
         raise ValueError("ACCESS")
     if ids.get(position.source) != position.asset:
         raise ValueError("BINDING")
@@ -42,12 +47,37 @@ def play(position, project, ids, grant, window, read):
              for c in project["clips"]]
     mapped = locate(clips, {position.asset: position.source}, position.source,
                     position.asset, position.instance, position.span)
-    if mapped == "source-only" or mapped != position.project:
+    if (mapped == "source-only" or mapped != position.project
+            or any(type(t) is not int for t in (*position.project, *window))):
         raise ValueError("POSITION")
     # Local test policy only. Never clamp a stale request to a smaller grant.
     if not window[0] <= position.span[0] < position.span[1] <= window[1]:
         raise ValueError("ACCESS")
-    return read(position.source, position.span)
+
+
+def play(position, project, ids, grant, window, read):
+    validate_position(position, project, ids, grant, window)
+    result = read(position.source, position.span)
+    validate_position(position, project, ids, grant, window)
+    return result
+
+
+def read_context(root, source, span, before_open):
+    path = root / "sources" / (source + ".mov")
+    begin, end = span
+    command = FF + [
+        "-ss", f"{begin / US:.6f}", "-i", path, "-t", f"{(end - begin) / US:.6f}",
+    ]
+    before_open()
+    raw = subprocess.check_output(command + ["-vn", "-f", "s16le", "-"])
+    # The tone repeats. Check the ten barcode bits on every frame of the actual seek.
+    before_open()
+    video = subprocess.check_output(command + [
+        "-an", "-vf", "crop=320:16:0:0", "-pix_fmt", "gray", "-f", "rawvideo", "-",
+    ])
+    pixels = np.frombuffer(video, np.uint8).reshape(-1, 16, 320)
+    codes = (pixels[:, 8, 16::32] > 128) @ (1 << np.arange(10))
+    return np.frombuffer(raw, "<i2"), codes
 
 
 def main(root):
@@ -79,6 +109,9 @@ def main(root):
         ("narrow-left", replace(now, span=(US, narrow[1]), project=(0, 600000)), grant, narrow, "ACCESS"),
         ("narrow-right", replace(now, span=(narrow[0], 2 * US), project=(200000, US)), grant, narrow, "ACCESS"),
         ("revoked", valid, dict(grant, canRead=False), full, "ACCESS"),
+        ("numeric-usable", valid, dict(grant, verification=dict(grant["verification"], usable=1)), full, "ACCESS"),
+        ("float-epoch", valid, dict(grant, verificationEpoch=float(old.epoch)), full, "STALE"),
+        ("float-permission", valid, dict(grant, permissionVersion=float(old.permission)), full, "STALE"),
         ("unusable", valid, dict(grant, verification=dict(grant["verification"], usable=False)), full, "ACCESS"),
         ("permission", valid, renewed, narrow, "STALE"),
         ("epoch", valid, dict(grant, verificationEpoch=old.epoch + 1), full, "STALE"),
@@ -94,20 +127,17 @@ def main(root):
                 spy.assert_not_called()
     print("denied before media I/O:", len(denied), "reads=0 opens=0 processes=0")
 
-    def read_context(source, span):
-        path = root / "sources" / (source + ".mov")
-        begin, end = span
-        command = FF + [
-            "-ss", f"{begin / US:.6f}", "-i", path, "-t", f"{(end - begin) / US:.6f}",
-        ]
-        raw = subprocess.check_output(command + ["-vn", "-f", "s16le", "-"])
-        # The tone repeats. Check the ten barcode bits on every frame of the actual seek.
-        video = subprocess.check_output(command + [
-            "-an", "-vf", "crop=320:16:0:0", "-pix_fmt", "gray", "-f", "rawvideo", "-",
-        ])
-        pixels = np.frombuffer(video, np.uint8).reshape(-1, 16, 320)
-        codes = (pixels[:, 8, 16::32] > 128) @ (1 << np.arange(10))
-        return np.frombuffer(raw, "<i2"), codes
+    revoked = dict(grant)
+
+    def revoke_during_read(source, span):
+        revoked["canRead"] = False
+        return b"late"
+
+    late = Mock(wraps=revoke_during_read)
+    with check.assertRaisesRegex(ValueError, "^ACCESS$"):
+        play(valid, r2, ids, revoked, full, late)
+    late.assert_called_once_with("a", narrow)
+    print("single-source callback revoked access, result discarded")
 
     # Independent oracle under the original full-source grant, after all denial probes.
     path = root / "sources/a.mov"
@@ -121,7 +151,10 @@ def main(root):
         (r2, valid, grant, narrow, 57600, 76800),
         (r2, refreshed, renewed, narrow, 57600, 76800),
     ):
-        reader = Mock(wraps=read_context)
+        def recheck():
+            validate_position(position, project, ids, current, window)
+
+        reader = Mock(wraps=lambda source, span: read_context(root, source, span, recheck))
         pcm, codes = play(position, project, ids, current, window, reader)
         reader.assert_called_once_with("a", position.span)
         np.testing.assert_array_equal(pcm, reference[start:stop])
