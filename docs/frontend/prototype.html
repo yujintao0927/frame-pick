@@ -5,18 +5,25 @@
 <title>Frame Pick · 简历三步法</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font:14px/1.6 "Microsoft YaHei",sans-serif;background:#efefed;color:#212327}
+body{margin:0;font:14px/1.6 "Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);
+ color-scheme:dark;--bg:#121614;--panel:#1c221f;--ink:#f0f4ed;--dim:#abb7b1;--line:#435049;--hot:#cff389;--on:#152010}
+body:has(#light:checked){color-scheme:light;--bg:#f4f5f1;--panel:#fff;--ink:#1c2923;--dim:#526259;--line:#c8d1c9;--hot:#246141;--on:#fff}
 button,input{font:inherit;color:inherit}
 button{background:transparent;border:1px solid transparent;padding:7px 11px;border-radius:6px;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid #428bee}
 nav,header,.row,footer,.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-nav{padding:9px 2%;background:#e6e6e2;color:#343439;font-size:13px}
-nav button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #0002}
+nav{padding:9px 2%;background:var(--panel);border-bottom:1px solid var(--line);font-size:13px}
+nav button[aria-pressed=true]{color:var(--hot);background:var(--bg);border-color:var(--line);font-weight:700}
+.theme{display:flex;border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px}
+.theme label{position:relative;cursor:pointer}
+.theme input{position:absolute;width:1px;height:1px;opacity:0}
+.theme span{display:block;padding:6px 11px;border-radius:5px;color:var(--dim)}
+.theme input:checked+span{background:var(--ink);color:var(--bg);font-weight:700}
+.theme input:focus-visible+span{outline:3px solid #428bee}
 .push{margin-left:auto}
-main{--bg:#121614;--panel:#1c221f;--ink:#f0f4ed;--dim:#abb7b1;--line:#38413d;--hot:#cff389;--on:#152010;background:var(--bg);color:var(--ink);padding:0 3% 24px}
-.B{--bg:#f6f3ec;--panel:#fffdf7;--ink:#2a2823;--dim:#696458;--line:#dad4c8;--hot:#923c27;--on:white}
-.C{--bg:#11131a;--panel:#1d212b;--ink:#eff2fa;--dim:#acb7ce;--line:#363d4b;--hot:#99c4ff;--on:#132039;padding:0 1.5% 15px}
+main{background:var(--bg);color:var(--ink);padding:0 3% 24px}
+.C{padding:0 1.5% 15px}
 header{border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:18px}
 .logo{font:bold 19px Arial;letter-spacing:-.8px}
 .logo:before{content:"";display:inline-block;width:16px;height:15px;transform:skew(-20deg);background:linear-gradient(90deg,var(--hot) 40%,transparent 40% 60%,var(--hot) 60%);margin-right:8px}
@@ -55,7 +62,8 @@ em{color:var(--hot);font-style:normal}
 footer{margin-top:14px}
 .track{display:flex;gap:2px;position:relative;margin:5px 0}
 .track button{min-width:0;padding:6px 0;overflow:hidden;white-space:nowrap;border-radius:3px;background:#364e70;color:white;font-size:12px}
-.track button.active{outline:2px solid var(--hot);outline-offset:-2px}
+.track button.active{outline:2px solid #cff389;outline-offset:-2px}
+.track button:focus-visible{outline:3px solid #428bee;outline-offset:0}
 .track button.audio{background:#27534f;display:flex;align-items:center;justify-content:space-evenly;height:38px}
 .audio i{width:2px;background:#85dcc2}
 .track button.words{background:#56436a}
@@ -72,12 +80,18 @@ header{padding:10px 0;margin-bottom:10px}
 nav,header,.row,footer{gap:5px}
 button{padding:8px;font-size:13px}
 aside,.box{padding:12px}
-nav small{width:100%}
+nav small{order:3;width:100%}
+.theme span{padding:7px 8px}
+nav button{padding:7px 5px}
 }
 </style>
-<nav aria-label="比较布局">
+<nav aria-label="编辑视图与主题">
 <button data-act="A">A　看片</button><button data-act="B">B　读稿</button><button data-act="C">C　多轨</button>
 <small class="push">交互样片 · 虚构时间与画面 · 无声</small>
+<div class="theme" role="group" aria-label="界面主题">
+<label><input type="radio" name="theme" id="light"><span>浅色</span></label>
+<label><input type="radio" name="theme" id="dark" checked><span>深色</span></label>
+</div>
 </nav>
 <main id="app"></main>
 <script>
