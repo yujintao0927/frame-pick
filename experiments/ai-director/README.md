@@ -19,6 +19,21 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## FP02 · 固定选段后的顺序恢复
+
+[sequence.py](sequence.py) 只对指定基线已经入选的片段排序。[实验报告](../../docs/ai-director/sequence.md) 说明关系证据、不可检和多解的统计口径。
+
+```powershell
+$exp = 'experiments/ai-director'
+python -B "$exp/sequence.py" --inputs eval/inputs.jsonl --base B1
+python -B "$exp/sequence.py" --inputs eval/inputs.jsonl --base B1 --audit
+$r = python -B "$exp/sequence_probe.py" | ConvertFrom-Json
+$r.B1, $r.guarded, $r.polarity | Select-Object synthetic,originals,variants | ConvertTo-Json -Depth 5
+python -B -m unittest discover -s $exp -p test_sequence.py -v
+```
+
+独立评测只用第一个命令，替换 --inputs 为纯输入 JSONL，--base 可选 B1（默认）、guarded、polarity。标准输出 UTF-8 JSONL，每行只有 id、order、drop、review。第二个命令单独输出顺序证据，不直接交给评分器。Python 调用 `sequence.decide(segments, brief, base="B1")` 返回三字段计划，segments 为按输入顺序建立的片段 ID 到原文的字典。也可直接传入已复核的三字段计划，用 `sequence.recover(segments, brief, plan)` 取得含 plan 的审计记录。禁用实验时直接用原基线即可。
+
 ## FP02/03 · 同一陈述的正反冲突
 
 [polarity.py](polarity.py) 是独立离线候选。只将 guarded 中疑似正反冲突的片段及关联重录放入待核，不调整组外片段的相对顺序。[实验说明](../../docs/ai-director/polarity.md) 分列漏拦、误拦、待核与顺序变化。
