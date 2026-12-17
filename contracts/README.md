@@ -29,8 +29,25 @@ project 和 request 对应 07，before/after 依次为工程时长和 note 起�
 | 场景 | M1 约定 |
 |---|---|
 | u1 坏文件 | 相比 07 的同步 assetId，POST P/uploads/{id}/complete 仅在块齐后返回 202、uploadId、state=uploaded、jobId。同键重放原 202。经合并、整件校验和探测后，GET P/jobs/{id} 的 invalid 为 failed + probe + probe_failed。INVALID_MEDIA 不重试，重新选文件建会话 |
-| u9 合法文件 | ready 表示 succeeded + probe + ready，顶层 assetId 可用。任务 state 和文件 uploadState 分离。上传会话自身用 state，按 open → uploaded → probing → ready 或 probe_failed 变化，摘要错误另为 integrity_failed。已有同权且可复用内容仅在创建会话时可直接 200 ready。代理另行生成 |
+| u9 探测通过 | ready 表示 succeeded + probe + ready，顶层 assetId 可引用，完整处理另查 verification。任务 state 和文件 uploadState 分离。上传会话自身用 state，按 open → uploaded → probing → ready 或 probe_failed 变化，摘要错误另为 integrity_failed。已有同权且可复用内容仅在创建会话时可直接 200 ready。代理另行生成 |
 | u3 临时故障 | unavailable 是有界退避耗尽后的 PROBE_UNAVAILABLE。POST P/jobs/{id}/retry 返回 202 和新 jobId，复用已校验原件。latest 为 GET 上传会话的最小投影。先匹配最新 jobId，再在该任务内比较递增 seq。events 只投影这两字段，accepted 是接收的零基下标。j3 的 8 不能覆盖 j4 的 2，j4 的迟到 1 也丢弃。recovered 是新任务成功快照 |
+
+## 素材完整解码验证 verification
+
+与 [backend 91d9808](https://github.com/yujintao0927/frame-pick/blob/91d9808/experiments/backend-import/README.md) 对齐。GET P/assets/{assetId}/verification 返回独立快照。顶层 verification 与 import 并列，不扩充或改写旧任务。探测可读首帧的截半 faststart MP4 仍可能在中途解码失败。ready 仅允许引用素材 ID。即使直接复用素材也应核验当前状态。
+
+| 快照 | 完整处理 | 行为 |
+|---|---|---|
+| 无回执、查询失败、字段缺失或矛盾 | 禁止 | 不推断成功，重新查询权威快照 |
+| pending / running | 禁止 | usable=false，无 error，等待验证 |
+| succeeded | 有条件允许 | 必须匹配当前工程内的当前 assetId，stage=verify、usable 为布尔 true 且没有 error 字段，同时满足访问权限和用途授权 |
+| failed | 禁止 | usable=false，保留历史导入回执。DECODE_FAILED 带 message、requestId 和 retryable=false。隔离该素材，停止依赖它的处理，提示替换原件，不影响其他素材和此前有效成片 |
+
+替换原件使用新 assetId，先清空当前验证结果。非当前素材回执直接忽略，既不能放行，也不能撤销当前素材的有效验证。同一素材并发查询用本地请求序号丢弃过期响应，不能拿导入 seq 比较验证结果。服务端在开始完整处理及登记结果前复核当前素材、验证状态和授权。验证通过不替代导出规格、帧序列和音频采样验收。
+
+在 m1.json 的 verification.scenarios 中，current 指向 import 下的快照名，events 是按到达顺序引用的验证快照名，allowed 第一项为尚未收到回执时的结果，后续每项对应一次到达。A 成功和 A 失败是两个独立试验。C 为替换场景使用的另一素材。VERIFY 表示回执不合约，GATE 表示处理许可推演有误。DECODE_FAILED 为此次固定的失败切片，临时执行器故障另议。
+
+**交叉验证**　在临时目录复跑 backend 91d9808 的 8 个测试，额外对完整及截半 MP4 的 pending 和终态应用该组测试的字段比对方法（动态 ID 按类型并核引用），共 10 项通过。running 只做合成验证。frontend 0c7d14d 原有 7 个导入测试通过，仅证明旧投影兼容。两端新增验证行为由本目录脚本检查，未验证真实浏览器和下游执行拦截。
 
 ## 未定项与证据边界
 

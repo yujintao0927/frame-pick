@@ -82,6 +82,33 @@ def check_import(i):
     require(accepted == i["accepted"] and seq == new["seq"], "EVENTS")
 
 
+def check_verification(imports, v):
+    for name in ("pending", "running", "succeeded", "failed", "replacement"):
+        body = v[name]
+        source = imports["recovered" if name == "replacement" else "ready"]
+        state = "succeeded" if name == "replacement" else name
+        require(body.get("assetId") == source["assetId"] and body.get("stage") == "verify"
+                and body.get("state") == state and body.get("usable") is (state == "succeeded"), "VERIFY")
+        if state == "failed":
+            error = body.get("error")
+            require(isinstance(error, dict) and error.get("code") == "DECODE_FAILED"
+                    and error.get("retryable") is False and error.get("message") and error.get("requestId"), "VERIFY")
+        else:
+            require("error" not in body, "VERIFY")
+
+    for case in v["scenarios"]:
+        current = imports[case["current"]]["assetId"]
+        allowed = [False]
+        for event in case["events"]:
+            body = v[event]
+            if body["assetId"] != current:
+                allowed.append(allowed[-1])
+            else:
+                allowed.append(body["stage"] == "verify" and body["state"] == "succeeded"
+                               and body["usable"] is True and "error" not in body)
+        require(all(type(x) is bool for x in case["allowed"]) and case["allowed"] == allowed, "GATE")
+
+
 def validate(data):
     def visit(obj, key=""):
         if isinstance(obj, dict):
@@ -96,6 +123,7 @@ def validate(data):
     check_edit(data["edit"])
     check_time(data["time"])
     check_import(data["import"])
+    check_verification(data["import"], data["verification"])
 
 
 if __name__ == "__main__":

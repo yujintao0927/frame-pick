@@ -80,6 +80,31 @@ function checkImport({complete, invalid, ready, unavailable, retry, latest, reco
   check(equal(indices, accepted) && seq === recovered.seq, "EVENTS");
 }
 
+function checkVerification(imports, v) {
+  for (const name of ["pending", "running", "succeeded", "failed", "replacement"]) {
+    const body = v[name];
+    const source = name === "replacement" ? imports.recovered : imports.ready;
+    const state = name === "replacement" ? "succeeded" : name;
+    check(body.assetId === source.assetId && body.stage === "verify" &&
+      body.state === state && body.usable === (state === "succeeded"), "VERIFY");
+    if (state === "failed") {
+      check(body.error?.code === "DECODE_FAILED" && body.error.retryable === false &&
+        body.error.message && body.error.requestId, "VERIFY");
+    } else check(!("error" in body), "VERIFY");
+  }
+  for (const {current, events, allowed} of v.scenarios) {
+    const assetId = imports[current].assetId;
+    const history = [false];
+    for (const event of events) {
+      const body = v[event];
+      history.push(body.assetId !== assetId ? history.at(-1) :
+        body.stage === "verify" && body.state === "succeeded" &&
+        body.usable === true && !("error" in body));
+    }
+    check(equal(history, allowed), "GATE");
+  }
+}
+
 function validate(data) {
   function visit(x, key = "") {
     if (Array.isArray(x)) x.forEach(v => visit(v, key));
@@ -90,6 +115,7 @@ function validate(data) {
   checkEdit(data.edit);
   checkTime(data.time);
   checkImport(data.import);
+  checkVerification(data.import, data.verification);
 }
 
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
