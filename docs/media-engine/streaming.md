@@ -1,5 +1,7 @@
 # M1 十段合成回归
 
+后续的[非零原点与错位裁剪实验](offsets.md)单独验证 VFR 帧间切点、首帧等待、静音和音画拼接。这里的十段回归仍保持零起点。
+
 沿用 architecture afbf2e5 的时间归属，按 [第一轮环境](../../experiments/media-engine/README.md) 配好 Python 与 FFmpeg，在根目录运行 `& $py -B experiments/media-engine/test_streaming.py`。仅短档可运行同目录 streaming.py。每档在系统临时目录独立生成 inputs.txt、索引、媒体与 receipts.json，日志开头打印目录。可在查看后删除对应临时目录。本实验无网络、字体、数据库或真实素材依赖。
 
 ## 验收步骤和结果

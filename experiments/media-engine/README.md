@@ -29,3 +29,4 @@ ffprobe -version
 - 对照 r1.mp4、preview.mp4、final.mp4。上边九个黑白块从左到右为低位到高位，最高位区分 B，低八位是源帧编号。check.png 对应删除后 5.5 秒，期望 B / 075、中文提示和移动勾号。wave.png、speech.wav 分别为波形图和 16 kHz 单声道测试音。
 - metrics.json 保留流信息、版本、耗时、内存、字节数、寻址和误差。decimal 是反例观测值，其他版本可能得到不同数字。ticks 和文件回读都必须与参考 PTS 逐项相等。不要将目录、日志或媒体加入 Git。
 - [报告与接口建议](../../docs/media-engine/README.md) 记录适用范围和未覆盖项。
+- 单独运行 `& $py -B experiments/media-engine/test_offsets.py -v` 可复测[非零原点、VFR 帧间裁剪与拼接错位](../../docs/media-engine/offsets.md)。该实验使用相同依赖，在新临时目录中生成代理预览、原件导出和两个故障对照。
