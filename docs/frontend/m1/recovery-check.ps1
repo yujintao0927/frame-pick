@@ -50,12 +50,18 @@ Start-E01Interruption 'get'
 Select-E01Control 'button.primary'
 Resume-E01Export 'get' 'r1'
 $firstPage = $page
+$intentKey = (Read-E01Result "({key:Object.keys(sessionStorage).find(k=>k.startsWith('frame-pick:synthetic-E01:'))})").key
+if(!$intentKey -or $intentKey -notmatch '^frame-pick:synthetic-E01:[a-zA-Z0-9:_-]+$'){throw 'Missing scoped intent key'}
 $offset = @(Get-Content -LiteralPath $trace).Count
 $page = (& $cli tab create --worktree current --url $url --json | ConvertFrom-Json).result.browserPageId
 if(!$page){throw 'No second tab'}
 & $cli snapshot --page $page --interactive | Out-Null
 Wait-E01State "document.querySelector('main > .tools strong')?.innerText.startsWith('r1')"
 if (@(Get-Content -LiteralPath $trace).Count -ne $offset) { throw 'Tab without intent started a task' }
+Read-E01Result "(sessionStorage.setItem('$intentKey','{'),true)" | Out-Null
+Invoke-E01Browser 'reload' @() | Out-Null
+Wait-E01State "document.querySelector('main > .tools strong')?.innerText.startsWith('r1') && document.querySelector('button.primary:enabled')"
+if (@(Get-Content -LiteralPath $trace).Count -ne $offset) { throw 'Corrupt cache started a task' }
 $otherPage = $page
 $page = $firstPage
 Start-E01Interruption 'edit'
@@ -63,6 +69,7 @@ Select-E01Control 'main > .tools button:first-of-type'
 $edit = Save-E01Interruption 'edit'
 Wait-E01State "document.querySelector('main > .tools strong')?.innerText.startsWith('r2')"
 if($edit.response.revision -ne 'r2'){throw 'Edit was not committed'}
+if (Read-E01Result "Boolean(JSON.parse(document.querySelector('pre').textContent).receipt)") { throw 'Missing edit receipt treated as success' }
 $page = $otherPage
 Select-E01Control 'main > .tools button:first-of-type'
 Wait-E01State "document.querySelector('main > .tools strong')?.innerText.startsWith('r2')"

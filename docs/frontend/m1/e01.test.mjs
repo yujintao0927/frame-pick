@@ -2,7 +2,22 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {intentFor, restoreIntent, resolveJob, verifiedBlob} from './recovery.ts'
-import {identify, transfer, sha256, cut, acceptArtifact, validateProject, newer, checkMedia} from './e01.ts'
+import {api, identify, transfer, sha256, cut, acceptArtifact, validateProject, newer, checkMedia} from './e01.ts'
+
+test('损坏的缓存不恢复任务，也不阻塞用户手动导出',()=>{
+  for(const raw of ['{','null','[]',JSON.stringify({...intentFor('r2'),jobId:'   '})]){
+    assert.equal(restoreIntent(raw,'r2'),null)
+  }
+})
+test('编辑拒绝保留 409、冲突类型和服务端当前版本',async t=>{
+  for(const conflict of [{code:'KEY_CONFLICT'},{code:'REVISION_CONFLICT',currentRevision:'r2'}]){
+    const mock=t.mock.method(globalThis,'fetch',async()=>Response.json(conflict,{status:409}))
+    await assert.rejects(api.edit({groupId:'independent'}),{
+      status:409,message:conflict.code,code:conflict.code,currentRevision:conflict.currentRevision
+    })
+    mock.mock.restore()
+  }
+})
 
 const file = new File(['abcdef'], 'renamed.mov')
 const digest = await sha256(file)

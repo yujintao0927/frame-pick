@@ -8,12 +8,13 @@ export function intentFor(revision:string):Intent {
 }
 export function restoreIntent(raw:string|null,revision:string):Intent|null {
   if(!raw)return null
-  const saved=JSON.parse(raw)
+  let saved
+  try{saved=JSON.parse(raw)}catch{return null}
   const intent=intentFor(revision)
   if(saved?.projectId!==intent.projectId||saved.revision!==revision||saved.key!==intent.key||
     JSON.stringify(saved.body)!==JSON.stringify(intent.body))return null
   if(saved.jobId!==undefined){
-    if(typeof saved.jobId!=='string'||!saved.jobId)return null
+    if(typeof saved.jobId!=='string'||!saved.jobId.trim())return null
     intent.jobId=saved.jobId
   }
   return intent

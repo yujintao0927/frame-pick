@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {api,cut,validateProject,newer,acceptArtifact,checkMedia,type Sources,type Project,type Render} from './e01.ts'
+import {api,ApiError,cut,validateProject,newer,acceptArtifact,checkMedia,type Sources,type Project,type Render} from './e01.ts'
 import {delay,refresh,selectFiles,type Row} from './importer.ts'
 import {canExport,canProcess} from './upload.ts'
 import {intentFor,restoreIntent,resolveJob,verifiedBlob,type Intent} from './recovery.ts'
@@ -147,9 +147,13 @@ function Studio(){
     }
     const receipt=await api.edit(body).catch(async error=>{
       const latest=validateProject(await api.head())
-      if(latest.revision===p.revision)throw error
+      const conflict=error instanceof ApiError&&error.status===409
+      if(!conflict&&latest.revision===p.revision)throw error
       install(latest)
-      setNote('已重新核对工程，当前为 '+latest.revision+'，没有重复提交')
+      const reason=conflict
+        ?error.code==='KEY_CONFLICT'?'提交编号已用于其他修改，本次修改未保存':'版本冲突，本次修改未保存'
+        :'未收到编辑回执，本次提交结果未确认'
+      setNote(reason+'。已核对当前版本 '+latest.revision+'，没有重复提交')
       return null
     })
     if(!receipt)return

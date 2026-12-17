@@ -78,11 +78,22 @@ export async function checkMedia(response:Response,revision:string,digest:string
 
 const root='/api/v1/projects/synthetic-E01'
 const id=encodeURIComponent
+export class ApiError extends Error {
+  status:number
+  code:string
+  currentRevision?:string
+  constructor(status:number,code:string,currentRevision?:string){
+    super(code)
+    this.status=status
+    this.code=code
+    this.currentRevision=currentRevision
+  }
+}
 async function request<T>(path:string, init:RequestInit={}):Promise<T>{
   const response=await fetch(root+path,{...init,cache:'no-store',redirect:'error'})
   if(!response.ok){
     const error=await response.json().catch(()=>({code:'HTTP '+response.status}))
-    throw Error(error.code || 'HTTP '+response.status)
+    throw new ApiError(response.status,error?.code || 'HTTP '+response.status,error?.currentRevision)
   }
   return response.json()
 }
