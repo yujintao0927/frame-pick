@@ -45,6 +45,9 @@ function Save-E01Playback([string]$Revision) {
     $check = Read-E01Result $scriptText
     if ($check.r -ne $Revision -or $check.frames.Count -ne 4) { throw 'Unexpected playback result' }
     [IO.File]::WriteAllText("$Output/$Revision.json", ($check | ConvertTo-Json -Depth 10))
+    $captions = Read-E01Result (Get-Content -LiteralPath "$PSScriptRoot/caption-check.js" -Raw -Encoding utf8)
+    if ($captions.revision -ne $Revision -or !$captions.frames.Count) { throw 'Missing caption check' }
+    [IO.File]::WriteAllText("$Output/$Revision-captions.json", ($captions | ConvertTo-Json -Depth 10))
     Write-Output "$Revision playback verified"
 }
 
@@ -69,7 +72,7 @@ Save-E01Playback 'r1'
 # browser-check ends in the multitrack view. Apply the real cut there.
 Select-E01Control 'main > .tools button:first-of-type'
 Wait-E01State "document.querySelector('main > .tools strong')?.innerText.startsWith('r2')"
-$empty = Read-E01Result "document.querySelector('video').readyState===0 && !document.querySelector('video').currentSrc"
+$empty = Read-E01Result "document.querySelector('video').readyState===0 && !document.querySelector('video').currentSrc && !document.querySelector('.cue,.subtitle') && document.querySelector('.review button').ariaPressed==='true'"
 if (!$empty) { throw 'r2 still exposes the previous revision media' }
 Select-E01Control 'main > .tools button:last-of-type'
 Wait-E01State "JSON.parse(document.querySelector('pre').textContent).stale?.current==='r2'"

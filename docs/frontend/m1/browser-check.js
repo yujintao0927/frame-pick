@@ -83,7 +83,7 @@
     for(const theme of ['浅色','深色']){
       await click(theme)
       check(q('video')===v&&input.value==='待提交的文字'&&q('aside small').textContent===history,'草稿或历史丢失')
-      check(q('aside button[aria-pressed=true]')&&q('main').classList.contains('light')===(theme==='浅色'),'锁或主题变化')
+      check(q('aside > .tools button[aria-pressed=true]')&&q('main').classList.contains('light')===(theme==='浅色'),'锁或主题变化')
       check(frame().pixels.every((x,i)=>pixels[i]===x),'画面受主题影响')
       combinations.push(mode+theme)
     }

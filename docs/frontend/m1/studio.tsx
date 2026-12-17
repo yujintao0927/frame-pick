@@ -1,12 +1,14 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {api,ApiError,cut,validateProject,newer,acceptArtifact,checkMedia,type Sources,type Project,type Render} from './e01.ts'
 import {delay,refresh,selectFiles,type Row} from './importer.ts'
 import {canExport,canProcess} from './upload.ts'
 import {intentFor,restoreIntent,resolveJob,verifiedBlob,type Intent} from './recovery.ts'
+import {captionAt,captionPlan,correction,frameUs,originalPdf} from './captions.ts'
 import './studio.css'
 
-type Local = {captions:Record<string,string>,pictures:Record<string,boolean>,locked:boolean}
+type Local = {captions:Record<string,string>,pictures:Record<string,boolean>,locked:boolean,corrected:boolean}
+const initial:Local={captions:{},pictures:{},locked:false,corrected:false}
 type Version = {revision:string,jobId:string,artifactId:string,sha256:string}
 type Evidence = {before?:Project,after?:Project,edit?:ReturnType<typeof cut>,receipt?:unknown,
   stale?:{received:string,current:string,accepted:boolean},artifacts:Version[]}
@@ -26,15 +28,49 @@ function Studio(){
   const storage=useRef('')
   const [mode,setMode]=useState(0)
   const [light,setLight]=useState(false)
-  const [time,setTime]=useState(0)
+  const [frame,setFrame]=useState(-1)
+  const [cross,setCross]=useState(false)
   const [draft,setDraft]=useState('')
   const [selected,select]=useState('a')
-  const [history,save]=useState<Local[]>([{captions:{},pictures:{},locked:false}])
+  const [history,save]=useState<Local[]>([initial])
   const edits=history[history.length-1]
   const video=useRef<HTMLVideoElement>(null)
   const revision=useRef('')
   const active=useRef(false)
-  const current=project?.clips.filter(c=>c.startUs<=Math.round(time*1e6)).at(-1)?.id || 'a'
+  const src=artifact?.revision===project?.revision?artifact?.url:undefined
+  const plan=useMemo(()=>project&&captionPlan(project,cross,edits.corrected?correction:undefined),
+    [project,cross,edits.corrected])
+  const cue=plan&&src?captionAt(plan,frame):undefined
+  const current=project?.clips.filter(c=>c.startUs<=frame*frameUs).at(-1)?.id || 'a'
+  const textFor=(id:string)=>edits.captions[id]||plan?.visible.filter(item=>item.clipId===id).map(item=>item.displayText).join('')
+  const fileUs=plan?.wordProjections.find(w=>w.wordId==='file')?.projectUs?.[0]
+  useEffect(()=>{
+    const player=video.current
+    if(!player||!src)return
+    const sync=()=>setFrame(Math.floor(player.currentTime*1e6/frameUs))
+    const clear=()=>setFrame(-1)
+    player.addEventListener('seeking',clear)
+    player.addEventListener('seeked',sync)
+    player.addEventListener('loadeddata',sync)
+    player.addEventListener('ended',clear)
+    if(player.readyState>=2)sync()
+    let callback:number|undefined
+    if(typeof player.requestVideoFrameCallback==='function'){
+      const tick:VideoFrameRequestCallback=(_now,{mediaTime})=>{
+        if(!player.seeking&&!player.ended)setFrame(Math.round(mediaTime*1e6/frameUs))
+        callback=player.requestVideoFrameCallback(tick)
+      }
+      callback=player.requestVideoFrameCallback(tick)
+    }else player.addEventListener('timeupdate',sync)
+    return ()=>{
+      if(callback!==undefined)player.cancelVideoFrameCallback(callback)
+      player.removeEventListener('seeking',clear)
+      player.removeEventListener('seeked',sync)
+      player.removeEventListener('loadeddata',sync)
+      player.removeEventListener('ended',clear)
+      player.removeEventListener('timeupdate',sync)
+    }
+  },[src])
   const checked=Object.values(rows).filter(r=>r.checked&&canProcess(r.checked.view,r.checked.verification))
   function allowed(p?:Project){
     const ids=p?p.clips.map(c=>c.assetId):Object.keys(sources)
@@ -72,7 +108,10 @@ function Studio(){
   function install(p:Project){
     validateProject(p)
     if(revision.current==='r2'&&p.revision==='r1')return
-    if(revision.current!==p.revision){setArtifact(undefined);setTime(0)}
+    if(revision.current!==p.revision){
+      setArtifact(undefined);setFrame(-1);setCross(false)
+      select('a');save([initial]);setDraft('')
+    }
     revision.current=p.revision
     setProject(p)
     if(p.revision==='r1')evidence.before=p
@@ -171,14 +210,13 @@ function Studio(){
     evidence.stale={received:old.revision,current:revision.current,accepted:old.revision===revision.current}
     setNote('回查 '+old.revision+'，当前仍为 '+revision.current)
   }
-  function seek(id:string){
+  function seek(id:string,positionUs?:number){
     const clip=project?.clips.find(c=>c.id===id)
     if(!clip)return
     select(id)
-    if(video.current?.readyState)video.current.currentTime=clip.startUs/1e6
+    if(video.current?.readyState)video.current.currentTime=(positionUs??clip.startUs)/1e6
   }
   const ready=!problem&&allowed(project)
-  const src=artifact?.revision===project?.revision?artifact?.url:undefined
   return <main className={light?'light':''}>
     <header><b>Frame Pick</b>
       {modes.map((name,i)=><button key={name} aria-pressed={mode===i} onClick={()=>setMode(i)}>{name}</button>)}
@@ -221,19 +259,23 @@ function Studio(){
     {project&&<>
       <div className={'work mode'+mode}>
         <section>
-          <div className="frame">
+          <div className="frame" data-frame={frame} data-revision={project.revision}>
             {/* Removing src alone can leave a playable r1 frame while r2 is pending. */}
-            <video key={project.revision} controls playsInline ref={video} src={src} onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
+            <video key={project.revision} controls playsInline ref={video} src={src}
               onError={()=>{if(src)setProblem('浏览器无法解码服务端文件，请检查格式')}}/>
             {edits.pictures[current]&&<div className="picture">简历笔记　/　{current}</div>}
-            {edits.captions[current]&&<div className="subtitle">{edits.captions[current]}</div>}
+            {src&&frame>=0&&(edits.captions[current]
+              ?<div className="subtitle">{edits.captions[current]}</div>
+              :cue&&<div className="cue" data-cue={cue.id}>{cue.lines.join('\n')}</div>)}
           </div>
-          <p>播放位置 {time.toFixed(2)} 秒　当前句 {current}　{src?'已加载导出链接':'等待当前版本导出'}</p>
+          <p>{frame>=0?('第 '+frame+' 帧 · '+(frame*frameUs/1e6).toFixed(2)+' 秒 · 片段 '+current):
+            src?'等待画面':'等待当前版本导出'}</p>
           {src&&<a href={src} download={'E01-'+project.revision+'.mp4'}>下载已核验的 {project.revision} 成片</a>}
+          {src&&<p><small>底片自带合成标记。黑底字幕仅在此处预览，下载文件不含字幕浮层。</small></p>}
         </section>
         <aside>
           <strong>本地演练 · 不写入导出</strong>
-          <p>选中 {selected}　{sources[selected]?.text}</p>
+          <p>选中 {selected}　{textFor(selected)}</p>
           <input type="text" aria-label="字幕草稿" placeholder="输入字幕草稿" value={draft} onChange={e=>setDraft(e.target.value)}/>
           <div className="tools">
             <button disabled={!draft.trim()} onClick={()=>{save([...history,{...edits,captions:{...edits.captions,[selected]:draft}}]);setDraft('')}}>改字幕</button>
@@ -242,11 +284,33 @@ function Studio(){
             <button disabled={history.length===1} onClick={()=>save(history.slice(0,-1))}>撤销本地修改</button>
           </div>
           <small>候选 · 第二步备用录制 f　历史 {history.length-1}</small>
+          {plan&&<div className="review">
+            <strong>模拟词时 · {project.revision}</strong>
+            <div className="tools">
+              <button aria-pressed={!cross} onClick={()=>setCross(false)}>常规词时</button>
+              <button aria-pressed={cross} onClick={()=>setCross(true)}>跨切点词时</button>
+            </div>
+            <div className="review-note">{plan.cutWords.length
+              ?'待核 · “投了”跨过切点，已隐藏残词'
+              :plan.orphanIds.length?'已随剪辑移除 '+plan.orphanIds.length+' 条字幕':'全部字幕均在保留区间'}</div>
+            <p className="original">模拟原话　{originalPdf}</p>
+            <div className="tools">
+              <button disabled={!src||fileUs==null} onClick={()=>seek('h',fileUs??undefined)}>定位错字</button>
+              {project.revision==='r2'&&<button disabled={!src||!!edits.captions.h||edits.corrected}
+                onClick={()=>{
+                  if(cue?.id!=='pdf')seek('h',fileUs??undefined)
+                  save([...history,{...edits,corrected:true}])
+                }}>
+                {edits.corrected?'已更正为“文件”':'文牛 → 文件'}
+              </button>}
+            </div>
+            <small>{edits.captions.h?'请先撤销 h 的整段字幕草稿。':''}仅预览显示文字。切换工程版本或刷新会清空本地演练。</small>
+          </div>}
         </aside>
       </div>
       <div className={'clips mode'+mode}>
         {project.clips.map(c=><button key={c.id} style={{flexGrow:c.outUs-c.inUs}} aria-pressed={selected===c.id} onClick={()=>seek(c.id)}>
-          {c.id}　{c.startUs/1e6}s {mode===1&&(edits.captions[c.id]||sources[c.id].text)}
+          {c.id}　{c.startUs/1e6}s {mode===1&&textFor(c.id)}
         </button>)}
       </div>
       {mode===2&&['字幕','原声'].map(track=><div className="clips" key={track}>
