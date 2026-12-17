@@ -23,6 +23,27 @@ $ai = '../ai-director/experiments/ai-director'
 
 手动编辑采用共享契约的 rippleDelete，删除 a 的源 [0,1000000) 微秒。回放加载 editedProject，未在媒体端实现命令系统。r2 中 j 从 1 秒开始，补充 d 位于 [5,7) 秒。逐帧条码与独立预期一致，230 个 100 ms 音频窗口的主频全部匹配。条码读取灰度帧 y=8，x=16+32i，i 从 0 到 9，亮度大于 128 记 1，低位在左。高四位 a=1 至 j=10，低六位是源帧序号。
 
+### FP02 / FP03 源片与剪后上下文对照
+
+复用上面已有的 `$work/sources`、`$work/evidence` 和可信架构契约。测试只在新临时目录写出 WAV，不创建语音。独立 PowerShell 会话内运行：
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path ../architecture/contracts).Path
+& $py -B experiments/media-engine/test_source_context.py $work
+```
+
+先用架构的 `check_e01` 核对快照、绑定、授权与验证代次。仅 a、j、g、d、h、i 有本算例的有效授权。再按逻辑源、实际资产、实例和半开区间对照本机 bindings、manifest、render 请求与文件摘要。契约占位摘要不用于校验 MOV。未采用的 f 虽在清单内，缺授权时不解码。撤销读取、权限或验证代次变化、缺授权、错资产、错来源、错实例、空区间和越界均拒绝。
+
+| 输出 WAV | 时间坐标（秒） | 48 kHz 单声道样本数 |
+|---|---|---:|
+| a-source | 源 a / db-13 全段 [0,2) | 96000 |
+| a-cut-context | 源 a 删除边界两侧 [0.8,1.2) | 19200 |
+| a-retained | 源 a [1,2)，对应 r2 实例 a [0,1) | 48000 |
+| r2-a-j | 剪后 r2 [0.8,1.2)，330 Hz 切至 600 Hz | 19200 |
+| g-source | 源 g / db-55 全段 [0,2)，对应 r2 [3,5) | 96000 |
+
+无词时只定位完整源段或完整保留实例。已删首秒与跨删除边界的完整上下文只能在授权源上回听。两个相同源区间的实例另做纯映射对照，按实例 ID 分别落到第 1、2 秒。模拟词 `mock-a/cv` 源 [1,1.4) 投影至 r1 [1,1.4)、r2 [0,0.4)，仅验证时间计算。测试音没有真人发音，无法验证词界、听感或浏览器寻址。源内恒定纯音无法区分前后秒，时间依据为逐帧条码及采样区间。
+
 ### 用真实请求复跑单个阶段
 
 evidence/r1 和 r2 内各有 project.json、render.request.jsonl、render.events.jsonl、render/video.mp4、verify.request.jsonl、verify.events.jsonl 和 frames.json。以下例子重放 r2 渲染。独立 verify 以渲染目录为输入，使用后端重算的成片摘要、计划时长和全新尝试目录。协议约束见 [worker 说明](../../../docs/media-engine/worker.md)。
