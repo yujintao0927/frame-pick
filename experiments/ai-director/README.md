@@ -19,6 +19,20 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## FP02/03 · 语义对照与局部回退
+
+[semantics.py](semantics.py) 接续 e4dd26a，在冻结基线上做等价重录、强调、疑问与断言、引述反驳、条件否定和新增补录的本地合成对照。只读输入文本和本期要求，不改 B1/guarded/polarity/sequence，不读评测标签、私有或封存数据，不接服务或模型。[实验说明](../../docs/ai-director/semantics.md) 分列原序、只改命名、只改顺序下的双选、误删必保、额外待核、选边和剩余顺序，并给出 review/replay 局部回退记录。
+
+```powershell
+$exp = 'experiments/ai-director'
+python -B "$exp/semantics.py" --inputs eval/inputs.jsonl
+python -B "$exp/semantics.py" --inputs eval/inputs.jsonl --audit
+python -B "$exp/semantics_probe.py"
+python -B -m unittest discover -s $exp -p test_semantics.py -v
+```
+
+独立评测只用第一个命令，将 --inputs 换成评测进程准备的纯输入 JSONL；--base 可选 polarity（默认）、B1、guarded。标准输出 UTF-8 JSONL，每行只有 id、order、drop、review。第二个命令额外输出顺序证据、恢复项、未判定对和 review 原话引用；引用由 review.source_ref 生成，可用 review.resolve_ref 查回。Python 调用 `semantics.decide(segments, brief, base="polarity")` 返回三字段计划。证据不足时保留基线或局部待核；探针复用 replay 的 keepAll/select/defer 验证局部组不会自动选边。
+
 ## FP02 · 固定选段后的顺序恢复
 
 [sequence.py](sequence.py) 只对指定基线已经入选的片段排序。[实验报告](../../docs/ai-director/sequence.md) 说明关系证据、不可检和多解的统计口径。
