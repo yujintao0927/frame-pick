@@ -5,6 +5,7 @@ import os
 import secrets
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -94,16 +95,22 @@ def main():
                 return post("/jobs", dict(kind="export", baseRevision=rev), key)["jobId"]
 
             for rev in ("r1", "r2"):
-                job = queue(rev, "export-" + rev)
-                projects.run_export(cmd)
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    jobs = list(pool.map(lambda _: queue(rev, "export-" + rev), range(4)))
+                    require(len(set(jobs)) == 1, "duplicate concurrent jobs")
+                    job = jobs[0]
+                    list(pool.map(projects.run_export, [cmd] * 4))
                 require(queue(rev, "export-" + rev) == job, "duplicate export")
                 latest = client.get(prefix + "/jobs/" + job).json()
                 require(latest["state"] == "succeeded" and latest["seq"] > 1
                         and latest["jobId"] == job and latest["revision"] == rev, "recovered job")
                 with service.connect() as db:
+                    totals = db.execute("SELECT count(*),count(DISTINCT plan),count(result),"
+                                        "count(evidence) FROM exports WHERE revision=%s", (rev,)).fetchone()
+                    require(totals == (1, 1, 1, 1), f"registration totals {totals}")
                     state, plan, epoch, evidence, code = db.execute(
                         "SELECT state,plan,epoch,evidence,code FROM exports WHERE id=%s", (job,)).fetchone()
-                require(state == "succeeded", f"export {rev} {state} {code}")
+                require(state == "succeeded" and epoch == 1, f"export {rev} {state} {code}")
                 require((evidence["jobId"], evidence["revision"], evidence["planId"], evidence["epoch"])
                         == (job, rev, plan, epoch), "stale evidence")
                 for row in evidence["bindings"]:
@@ -117,7 +124,7 @@ def main():
                     path.write_bytes(response.content)
                     measured = decode(path, rev)
                 receipt(evidence, job, measured, manifest)
-                print(json.dumps(measured), flush=True)
+                print(json.dumps(dict(measured, jobs=totals[0], registered=totals[2], epoch=epoch)), flush=True)
 
             # Inject a real DB change after both subprocesses, before final registration.
             actual_render = projects.render_verified
