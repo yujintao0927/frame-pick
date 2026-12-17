@@ -52,7 +52,7 @@ def encode(name, args, frames=None):
     }
 
 
-def probe(name):
+def probe(name, *, timeout=None):
     data = json.loads(
         subprocess.check_output(
             [
@@ -63,8 +63,15 @@ def probe(name):
                 "-show_format",
                 "-of",
                 "json",
+                *(
+                    ["-protocol_whitelist", "file", "-f", "mov"]
+                    if timeout is not None
+                    else []
+                ),
                 name,
-            ]
+            ],
+            timeout=timeout,
+            stderr=subprocess.PIPE,
         )
     )
     report["streams"][name] = data

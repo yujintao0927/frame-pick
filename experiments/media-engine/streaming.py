@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from fractions import Fraction
 from math import ceil
 from pathlib import Path
@@ -48,11 +49,12 @@ def measure(stop, peaks):
         stop.wait(0.02)
 
 
-def metadata(file):
-    v, a = probe(file)
+def metadata(file, *, timeout=None):
+    v, a = probe(file, timeout=timeout)
     assert v["codec_name"] == "h264" and (v["width"], v["height"]) == (320, 180)
     assert a["channels"] == 1 and a["sample_rate"] == "48000"
     assert v["start_pts"] == a["start_pts"] == 0
+    assert not any(s.get("rotation", 0) for s in v.get("side_data_list", []))
     streams = []
     for s in (v, a):
         tb = Fraction(s["time_base"])
@@ -85,9 +87,27 @@ def metadata(file):
     }
 
 
-def validate(file, us, index_file=None):
+@contextmanager
+def decoder(cmd, timeout):
+    with subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    ) as p:
+        if timeout is None:
+            yield p
+            return
+        timer = threading.Timer(timeout, p.kill)
+        timer.start()
+        try:
+            yield p
+        finally:
+            timer.cancel()
+            timer.join()
+
+
+def validate(file, us, index_file=None, *, timeout=None):
     """Stream decoded SHA-256 records. Keep no frame or packet list in memory."""
     cmd = FF + [
+        *(["-protocol_whitelist", "file", "-f", "mov"] if timeout is not None else []),
         "-i",
         file,
         "-map",
@@ -109,9 +129,7 @@ def validate(file, us, index_file=None):
     counts = [0, 0]
     bases = {}
     mismatch = False
-    with subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
-    ) as p:
+    with decoder(cmd, timeout) as p:
         for line in p.stdout:
             if line.startswith("#tb "):
                 key, value = line[4:].split(":")

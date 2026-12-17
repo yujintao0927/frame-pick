@@ -131,6 +131,8 @@ def render(sources, b1, project):
                     "lavfi",
                     "-i",
                     f"sine=f={30 * (ord(key) - 96) + 300}:r=48000:d=2",
+                    "-vf",
+                    "setsar=1",
                     *ENC,
                     "-c:a",
                     "pcm_s16le",
