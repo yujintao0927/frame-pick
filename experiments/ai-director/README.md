@@ -19,6 +19,40 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## FP02/03 · 原话与决策复核
+
+[review.py](review.py) 只读公开合成输入，复用冻结的 B1。它输出解释，不写工程，也不调用 E01 服务入口、评分器或模型。省略编号时复核全部输入。默认输出中文，`--json` 输出 UTF-8 数组。
+
+```powershell
+$review = 'experiments/ai-director/review.py'
+python $review E01 E02
+python $review E03
+if ($LASTEXITCODE -ne 3) { throw '争议样例应暂停' }
+python -m unittest discover -s experiments/ai-director -p test_review.py -v
+```
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 已生成记录且所选样例没有 B1 争议组，或已查回一条原话。未检查媒体、权限或可发布性 |
+| 3 | 有待审组。报告仍可读，组内原句均不入选、不删除。禁止自动采用，其他已决定的片段仍可复核 |
+| 2 | 选择、引用、输入或候选不匹配。错误写 stderr，stdout 不输出部分报告 |
+
+用上方生成的 B1 文件复核并找回被排除的原句。也可省略 `--decisions` 直接重算。传入文件时会校验全部行，包括未选中的行。按样例 ID 匹配，拒绝缺少所选样例、重复 ID、过期输入，以及与重算结果不同的顺序、分组、理由或关联。
+
+```powershell
+$report = python $review E01 --decisions "$run/core/B1.jsonl" --json | ConvertFrom-Json
+$ref = ($report.records | Where-Object { $_.ref.segmentId -eq 'f' }).ref
+$ref | ConvertTo-Json -Compress | python $review --lookup
+```
+
+每条 records 记录中的 text 逐字取自原始输入，action 对应保留、排除或待核。related 仅在同一输入内引用其他段。rule 和 reason 解释决策，limit 列出证据局限。ref 同时绑定输入 ID、输入行 SHA-256、片段 ID 和片段 ID 与原文组成的 JSON 数组摘要。查回时只使用当前输入，拒绝把 f 的引用改指 g。摘要用于检查一致性，不证明来源身份。找回的是整段原话，未执行时间轴恢复，也不产生时间戳或模型置信度。
+
+**读报告时区分证据和推断**
+
+- E01 的 g 讲“写清自己做了什么”，d 以“补充第二步”开头，补明团队成果中的个人贡献。B1 依据标记将补充与主句分开，按步骤排序后 d 紧跟 g。f 与 g 的动宾句和把字句命中同一重录规则，g 在输入中排第 4，f 排第 8。交换两者的输入位置会改变选择。字符重合度没有决定胜负，现有文本也无法评价哪遍口播更好。
+- E02 的“我不建议裸辞。”与“真的，不建议。”整段保留。复核器只标出部分明确的分句开头和相邻重复措辞。去掉本期强调指令，本例仍会保留两句。不能据此判定已识别语气，或保证任意否定句都不会误删。
+- E03 同组展示“我一共投了十份。”与“我一共投了十五份。”。同一轮来自本期说明，B1 仅按替换数字后的句式分组。它无法判定哪个数正确，数字写法和标点变化也可能造成误报或漏报。待审样例不会得到自动选定的版本。
+
 ## E01 后端离线入口（第三轮）
 
 Python 3.10+ 标准库，从仓库根目录运行。每个子进程只处理一个 UTF-8 JSON 请求，stdin 写完后关闭。无需先生成 B1 文件。下列演示使用占位 ID 与摘要，不能作为真实素材核验凭证。
