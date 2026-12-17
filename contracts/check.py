@@ -147,10 +147,14 @@ def run(base, rejects, checker):
 
 if __name__ == "__main__":
     from e01_checks import check_e01
+    from recovery_checks import check_recovery
 
     base = json.loads((ROOT / "m1.json").read_text(encoding="utf8"))
     doc = (ROOT.parent / "docs/07-backend.md").read_text(encoding="utf8")
     examples = [json.loads(x) for x in re.findall(r"```json\s*(.*?)```", doc, re.S)]
     require(all(base["edit"][k] in examples for k in ("project", "request")), "07 drift")
     run(base, "reject.json", validate)
-    run(json.loads((ROOT / "e01.json").read_text(encoding="utf8")), "e01-reject.json", check_e01)
+    e01 = json.loads((ROOT / "e01.json").read_text(encoding="utf8"))
+    run(e01, "e01-reject.json", check_e01)
+    recovery = json.loads((ROOT / "recovery.json").read_text(encoding="utf8"))
+    run(recovery, "recovery-reject.json", lambda trace: check_recovery(trace, e01))

@@ -2,6 +2,7 @@ import {readFileSync} from "node:fs";
 import {isDeepStrictEqual as equal} from "node:util";
 import assert from "node:assert/strict";
 import {checkE01} from "./e01_checks.mjs";
+import {checkRecovery} from "./recovery_checks.mjs";
 
 function check(ok, reason) {
   if (!ok) throw new Error(reason);
@@ -132,4 +133,6 @@ function run(base, rejects, checker) {
   console.log("Node:", rejects, "positive accepted,", cases.length, "rejected as expected");
 }
 run(read("m1.json"), "reject.json", validate);
-run(read("e01.json"), "e01-reject.json", checkE01);
+const e01 = read("e01.json");
+run(e01, "e01-reject.json", checkE01);
+run(read("recovery.json"), "recovery-reject.json", trace => checkRecovery(trace, e01));

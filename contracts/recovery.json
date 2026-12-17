@@ -1,0 +1,36 @@
+{
+  "edits": [
+    {"key":"e01-cut","body":"edit","lost":true,"status":200,"receipt":"receipt","visible":"r1"},
+    {"key":"e01-cut","body":"edit","lost":false,"status":200,"receipt":"receipt","visible":"r2"},
+    {"key":"e01-cut","body":"changed","lost":false,"status":409,"code":"KEY_CONFLICT"},
+    {"key":"tab-b","body":"changed","lost":false,"status":409,"code":"REVISION_CONFLICT","currentRevision":"r2"}
+  ],
+  "changed": {"baseRevision":"r1","groupId":"tab-b","commands":[
+    {"op":"rippleDelete","clipId":"a","fromSourceUs":0,"toSourceUs":1000000}
+  ]},
+  "exports": [
+    {"key":"export-r2","body":{"kind":"export","baseRevision":"r2"},"lost":true,
+     "status":202,"response":{"jobId":"export-2","state":"queued","seq":1}},
+    {"key":"export-r2","body":{"kind":"export","baseRevision":"r2"},"lost":false,
+     "status":202,"response":{"jobId":"export-2","state":"queued","seq":1}},
+    {"key":"export-r2","body":{"kind":"export","baseRevision":"r1"},"lost":false,
+     "status":409,"code":"KEY_CONFLICT"}
+  ],
+  "committed":{"revisions":["r1","r2"],"jobs":["export-2"]},
+  "refresh":[
+    {"intent":null,"jobId":null,"requests":[]},
+    {"intent":0,"jobId":null,"requests":["POST /jobs","GET /jobs/export-2"]},
+    {"intent":0,"jobId":"export-2","requests":["GET /jobs/export-2"]}
+  ],
+  "poll":[
+    {"jobId":"export-2","revision":"r2","baseRevision":"r2","seq":3,"state":"running","stage":"verify"},
+    {"jobId":"export-2","revision":"r2","baseRevision":"r2","seq":2,"state":"running","stage":"render"},
+    {"jobId":"export-1","revision":"r1","baseRevision":"r1","seq":20,"state":"succeeded","stage":"verify","artifactId":"export-1"},
+    {"jobId":"export-2","revision":"r2","baseRevision":"r1","seq":10,"state":"succeeded","stage":"verify","artifactId":"export-2"},
+    {"jobId":"export-other","revision":"r2","baseRevision":"r2","seq":18,"state":"succeeded","stage":"verify","artifactId":"export-other"},
+    {"jobId":"export-2","revision":"r2","baseRevision":"r2","seq":4,"state":"succeeded","stage":"verify","artifactId":"export-2","sha256":"69d0044d65bc72753132efe821effd54c8072b5f75703772caa15a13d400dc5a"},
+    {"jobId":"export-1","revision":"r1","baseRevision":"r1","seq":21,"state":"succeeded","stage":"verify","artifactId":"export-1"}
+  ],
+  "accepted":[0,5],
+  "download":{"artifactId":"export-2","X-Revision":"r2","ETag":"\"69d0044d65bc72753132efe821effd54c8072b5f75703772caa15a13d400dc5a\""}
+}

@@ -1,5 +1,7 @@
 # M1 跨端契约样例
 
+FP07/12 的[断线时序](recovery.json)和 [38 个反例](recovery-reject.json)复用 E01 编辑与回执。下方两条命令也会运行这组用例。[核对记录](../docs/architecture/recovery.md) 区分内存回放、服务端事务实测和待验收的浏览器行为。
+
 第三轮新增 [E01 正例](e01.json)、[60 个反例](e01-reject.json) 和[多源映射及实测说明](../docs/architecture/e01.md)。同一对命令依次运行原 M1 和 E01。E01 的 bindings/imports 是 AI 入口请求，decision/project/resolvedClips 是输出，其他字段仅供对应模块分段读取。不要把整份文件提交给任一接口。
 
 main 已选 A1 作为隔离原型基线。architecture 维护本目录，改动先与消费方核对。这里固定可以共同复跑的行为，未冻结整套 API 或生产栈。仅使用合成输入，不外发、不调用付费服务。
