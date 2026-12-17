@@ -29,9 +29,37 @@ export function session(data: {uploadId: string, state: UploadState, jobId?: str
   }
 }
 
+// Import success grants a reference only. Full decoding is a separate check.
 export function canUse(v: View) {
   return !v.reconnect && v.file === 'ready' && typeof v.assetId === 'string' &&
     v.assetId.length > 0 && (!v.job || v.job === 'succeeded')
+}
+
+export type Verification = {
+  assetId: string
+  stage: 'verify'
+  state: 'pending' | 'running' | 'failed' | 'succeeded'
+  usable: boolean
+  error?: Job['error']
+}
+
+type Reference = {view: View, verification?: Verification}
+// Local request generation, independent of SSE job sequence numbers.
+export type CheckedAsset = Reference & {request: number}
+
+export function acceptVerification(current: CheckedAsset, request: number, result: Verification): CheckedAsset {
+  if (current.request !== request || !canUse(current.view) ||
+      current.view.assetId !== result.assetId || result.stage !== 'verify') return current
+  return {...current, verification:result}
+}
+
+export function canProcess(view: View, result?: Verification) {
+  return canUse(view) && result?.assetId === view.assetId && result?.stage === 'verify' &&
+    result.state === 'succeeded' && result.usable === true && !('error' in result)
+}
+
+export function canExport(references: Reference[]) {
+  return references.length > 0 && references.every(({view, verification}) => canProcess(view, verification))
 }
 
 export function canRetry(v: View) {

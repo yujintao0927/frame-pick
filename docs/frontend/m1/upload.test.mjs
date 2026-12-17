@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync, readFileSync} from 'node:fs'
 import {session, receive, canUse, canRetry, retry} from './upload.ts'
+import * as uploads from './upload.ts'
 
 const uploaded = session({uploadId:'u1', state:'uploaded', jobId:'j1'})
 const probe = {jobId:'j1', uploadId:'u1', state:'running', stage:'probe', uploadState:'probing', seq:3}
@@ -94,4 +95,62 @@ test('断线和跳号查快照，迟到的旧快照不回退', () => {
   assert.equal(receive(done, probe, true), done)
   assert.ok(!receive({...v,reconnect:true}, probe, true).reconnect)
   assert.equal(receive(v, {...ready, uploadId:'u2'}, true), v)
+})
+
+const asset = session({state:'ready', assetId:'A'})
+const fixture = read(new URL('./verification.json', import.meta.url))
+const verification = existsSync(source) ? read(source).verification ?? fixture : fixture
+const {succeeded:verified, failed:truncated} = verification
+
+test('共享 verification 场景逐次核对完整处理和导出权限', () => {
+  assert.deepEqual(verification, fixture)
+  for (const {current,events,allowed} of verification.scenarios) {
+    const snapshot = shared[current]
+    const view = receive(session({...snapshot, state:'probing'}), snapshot, true)
+    let item = {view, request:0}
+    const results = [uploads.canExport([item])]
+    for (const name of events) {
+      item = {...item, request:item.request+1}
+      item = uploads.acceptVerification(item, item.request, verification[name])
+      results.push(uploads.canExport([item]))
+    }
+    assert.deepEqual(results, allowed)
+    assert.equal(item.view, view)
+  }
+})
+
+test('ready 仅允许引用，未验证、截半、错素材和矛盾回执均禁止完整处理', () => {
+  assert.ok(canUse(asset))
+  for (const check of [undefined, truncated, {...verified, state:'pending'},
+    {...verified, state:'running'}, {...verified, assetId:'B'}, {...verified, stage:'probe'},
+    {...verified, usable:false}, {...verified, usable:1}, {...verified, error:truncated.error}]) {
+    assert.equal(uploads.canProcess(asset, check), false)
+  }
+  assert.equal(uploads.canProcess(uploaded, verified), false)
+  assert.ok(uploads.canProcess(asset, verified))
+})
+
+test('导出必须逐一核对全部引用，复用也要验证', () => {
+  const second = session({state:'ready', assetId:'B'})
+  const first = {view:asset, verification:verified}
+  assert.equal(uploads.canExport([]), false)
+  for (const verification of [undefined, verified, {...truncated, assetId:'B'}]) {
+    assert.equal(uploads.canExport([first, {view:second, verification}]), false)
+  }
+  assert.ok(uploads.canExport([first, {view:second, verification:{...verified, assetId:'B'}}]))
+})
+
+test('旧请求成功不能覆盖新失败，更换后旧素材成功与失败均不生效', () => {
+  const current = {view:asset, request:2}
+  const blocked = uploads.acceptVerification(current, 2, truncated)
+  assert.equal(blocked.verification, truncated)
+  assert.equal(blocked.view, asset)
+  assert.ok(canUse(blocked.view))
+  assert.equal(uploads.acceptVerification(blocked, 1, verified), blocked)
+  const replacement = {view:session({state:'ready', assetId:'B'}), request:3}
+  assert.equal(uploads.acceptVerification(replacement, 3, verified), replacement)
+  const passed = uploads.acceptVerification(replacement, 3, {...verified, assetId:'B'})
+  assert.ok(uploads.canExport([passed]))
+  assert.equal(uploads.acceptVerification(passed, 2, truncated), passed)
+  assert.equal(uploads.acceptVerification(passed, 3, truncated), passed)
 })

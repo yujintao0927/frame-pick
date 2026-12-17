@@ -11,7 +11,13 @@
 | running + stage=probe + uploadState=probing | 探测中，当前文件不加入生成请求。合并校验失败 integrity_failed 需重选并新建会话 |
 | failed + probe_failed + error | INVALID_MEDIA 不重试，替换文件新建会话或排除。PROBE_UNAVAILABLE 在服务端退避耗尽且 retryable=true 后提供“重试探测” |
 | POST P/jobs/{id}/retry → 202 + 新 jobId | 使用已校验原件，从 probe 继续。切换到子任务，重置序号，保留父任务失败记录。不得重新 complete 或上传 |
-| succeeded + ready + assetId | 显示可用。单独跟踪代理状态，代理失败不回退探测。缺 assetId 时重新查会话，不猜 ID |
+| succeeded + probe + ready + assetId | 仅可引用。单独跟踪代理状态，代理失败不回退探测。缺 assetId 时重新查会话，不猜 ID |
+
+### 完整验证与导出
+
+按 backend 91d9808 与 architecture 92f54d0，GET P/assets/{assetId}/verification 独立于导入。ready 只证明探测通过，截半视频仍可能读出首帧。已探测复用也要单查。canUse 只判断能否取得素材引用，canProcess 判断当前引用的完整解码结果，canExport 对固定版本的全部实际引用逐一检查。验证缺失、pending、running 或 failed 均禁止完整处理。只接受当前工程中匹配 assetId、stage=verify、state=succeeded、usable 严格为 true、没有 error 字段的结果。服务端仍需复核权限、用途、版本与验证状态，前端按钮不构成授权。
+
+切换原件清空旧验证结果，单独以本地请求序号和素材编号过滤晚到回执。DECODE_FAILED 保留历史 ready，隔离失败原件，提示更换，保留此前有效成片。样例没有时长或帧数进度，界面只展示阶段和通过段数。模拟通过不证明真实导出、完整帧数或采样数正确。
 
 文件会话用 state，任务快照和 SSE 用 jobId、uploadId、seq、state、stage、uploadState，成功时有 assetId，失败时 error 含 code、message、retryable、requestId。恢复先 GET P/uploads 与 P/jobs，按会话绑定的最新任务查 GET P/jobs/{id}。批量轮询，单项展开订阅 /events。先校验工程、上传与任务 ID，再去重 seq。跳号或事件失效查快照，断流退避轮询，刷新不再 POST。
 

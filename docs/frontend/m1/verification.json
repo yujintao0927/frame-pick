@@ -1,0 +1,91 @@
+{
+  "pending": {
+    "assetId": "A",
+    "stage": "verify",
+    "state": "pending",
+    "usable": false
+  },
+  "running": {
+    "assetId": "A",
+    "stage": "verify",
+    "state": "running",
+    "usable": false
+  },
+  "succeeded": {
+    "assetId": "A",
+    "stage": "verify",
+    "state": "succeeded",
+    "usable": true
+  },
+  "failed": {
+    "assetId": "A",
+    "stage": "verify",
+    "state": "failed",
+    "usable": false,
+    "error": {
+      "code": "DECODE_FAILED",
+      "message": "完整解码失败，请替换原件。",
+      "retryable": false,
+      "requestId": "req4"
+    }
+  },
+  "replacement": {
+    "assetId": "C",
+    "stage": "verify",
+    "state": "succeeded",
+    "usable": true
+  },
+  "scenarios": [
+    {
+      "current": "ready",
+      "events": [],
+      "allowed": [
+        false
+      ]
+    },
+    {
+      "current": "ready",
+      "events": [
+        "pending",
+        "running",
+        "succeeded"
+      ],
+      "allowed": [
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "current": "ready",
+      "events": [
+        "pending",
+        "running",
+        "failed",
+        "replacement"
+      ],
+      "allowed": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "current": "recovered",
+      "events": [
+        "succeeded",
+        "replacement",
+        "failed"
+      ],
+      "allowed": [
+        false,
+        false,
+        true,
+        true
+      ]
+    }
+  ]
+}
