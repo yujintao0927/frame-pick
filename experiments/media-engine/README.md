@@ -30,3 +30,4 @@ ffprobe -version
 - metrics.json 保留流信息、版本、耗时、内存、字节数、寻址和误差。decimal 是反例观测值，其他版本可能得到不同数字。ticks 和文件回读都必须与参考 PTS 逐项相等。不要将目录、日志或媒体加入 Git。
 - [报告与接口建议](../../docs/media-engine/README.md) 记录适用范围和未覆盖项。
 - 单独运行 `& $py -B experiments/media-engine/test_offsets.py -v` 可复测[非零原点、VFR 帧间裁剪与拼接错位](../../docs/media-engine/offsets.md)。该实验使用相同依赖，在新临时目录中生成代理预览、原件导出和两个故障对照。
+- 复用 [E01 第三轮](e01/README.md) 的回放目录，运行 `& $py -B experiments/media-engine/test_captions.py "$work/evidence"`，可复测[模拟字幕投影、纠错、像素和音轨](../../docs/media-engine/captions.md)。
