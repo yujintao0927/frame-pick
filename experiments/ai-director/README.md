@@ -35,6 +35,8 @@ python -B -m unittest discover -s $exp -p test_semantics.py -v
 
 ## FP02/03 · 重录与排序的局部人工复核
 
+运行 `python -B experiments/ai-director/reachability_probe.py` 枚举两组自造文本的全部回答组合，查看[哪些目标能完成、只能预览或无法表达](../../docs/ai-director/manual.md#局部复核的可达范围)。补救示例保留原计划与待核状态。
+
 运行 `python -B experiments/ai-director/session_probe.py` 查看[同版撤回与迟到结果保护](../../docs/ai-director/manual.md#同版撤回与迟到结果保护)。仅在内存中演示撤回、再选和拒绝旧回调。
 
 编辑器对接前可运行 `python -B experiments/ai-director/editor_probe.py`，查看 E03 选一遍或暂缓、E02 换序及两种过期拒绝。[字段映射与限制](../../docs/ai-director/manual.md#编辑器对接前的只读示例)说明哪些标识仅为模拟。示例只输出候选，不播放、不写工程。
