@@ -121,5 +121,6 @@ export const api={
   edit:(body:ReturnType<typeof cut>|CaptionEdit,key=body.groupId)=>post<Receipt>('/edits',body,key),
   export:({body,key}:{body:unknown,key:string})=>post<{jobId:string}>('/jobs',body,key),
   render:(j:string)=>request<Render>('/jobs/'+id(j)),
+  cancel:(j:string)=>request<Render>('/jobs/'+id(j)+'/cancel',{method:'POST'}),
   artifact:(a:string)=>root+'/artifacts/'+id(a)
 }

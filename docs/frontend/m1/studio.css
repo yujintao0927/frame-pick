@@ -39,6 +39,8 @@ video{display:block;width:100%;height:100%;position:absolute;color-scheme:dark}
 .saved-text,.past p{font-size:1.3rem;white-space:pre-wrap}
 .past{border-inline-start:3px solid var(--hot);padding-left:16px}
 .save-caption,.undo-caption{border-color:var(--hot);color:var(--hot)}
+.export-job:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+.export-job small{margin:0}
 .clips button{flex:1;white-space:nowrap}
 .clips.mode1 button{flex-basis:100%;text-align:left;white-space:normal}
 pre{overflow:auto}

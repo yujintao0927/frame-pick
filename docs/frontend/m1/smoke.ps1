@@ -4,9 +4,11 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [int]$Port = 18764,
     [switch]$Recovery,
-    [switch]$History
+    [switch]$History,
+    [switch]$Cancel
 )
 $ErrorActionPreference = 'Stop'
+if ($Recovery -and $Cancel) { throw 'Use separate fresh instances for cancellation and recovery' }
 $cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
 $url = "http://127.0.0.1:$Port/e01.html"
 $dir = Join-Path (Resolve-Path -LiteralPath $Runtime).Path 'sources'
@@ -38,7 +40,16 @@ function Wait-E01State([string]$Expression) {
     throw "Timed out waiting for $Expression"
 }
 function Select-E01Control([string]$Selector) {
-    Invoke-E01Browser 'click' @('--selector',$Selector) | Out-Null
+    # Orca explicitly refuses unsent clicks during IME composition. Never replay an ambiguous click.
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $result = & $cli click --page $page --expect-url $url --selector $Selector --json
+        if ($LASTEXITCODE -eq 0) { return }
+        if (($result -join ' ') -notmatch 'browser_user_composing|typing with an input method') {
+            throw "Browser click failed for $Selector : $result"
+        }
+        Start-Sleep -Seconds 1
+    }
+    throw "Orca input still busy for $Selector"
 }
 function Save-E01Playback([string]$Revision) {
     Wait-E01State "document.querySelector('video')?.readyState>=2 && document.querySelector('video').currentSrc.startsWith('blob:') && JSON.parse(document.querySelector('pre').textContent).artifacts.at(-1)?.revision==='$Revision'"
@@ -91,4 +102,5 @@ foreach ($version in $record.artifacts) {
     if ((Get-FileHash -LiteralPath $file).Hash -ne $version.sha256) { throw 'Digest mismatch' }
 }
 Write-Output "E01 PASS. Evidence directory $Output. Orca tab $page"
+if ($Cancel) { . "$PSScriptRoot/cancel-check.ps1" }
 if ($History) { . "$PSScriptRoot/history-check.ps1" }

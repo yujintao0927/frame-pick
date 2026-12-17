@@ -21,6 +21,8 @@
   const seek=async (f,expected,cross=false)=>{
     v.currentTime=(f+.2)/25
     for(let n=0;n<150&&(v.seeking||v.readyState<2||Number(q('.frame').dataset.frame)!==f);n++)await sleep(15)
+    // seeked can update the DOM before the compositor presents the decoded frame.
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
     const cue=q('.cue')
     const actual=cue?.dataset.cue??null
     check(!v.seeking&&Number(q('.frame').dataset.frame)===f&&actual===expected&&!q('.subtitle'),
@@ -31,7 +33,8 @@
     for(let i=0;i<10;i++)if(pixels[4*(16+32*i)]>128)bits|=1<<i
     const source=String.fromCharCode(96+(bits>>6)),number=bits&63
     const position=f+(edited?25:0)
-    check(source==='ajgdhi'[Math.floor(position/50)]&&number===position%50,'底片错帧 '+f)
+    check(source==='ajgdhi'[Math.floor(position/50)]&&number===position%50,
+      '底片错帧 '+JSON.stringify({revision,f,source,number,time:v.currentTime}))
     if(cue){
       const box=cue.getBoundingClientRect(),parent=q('.frame').getBoundingClientRect()
       check(box.width&&box.left>=parent.left&&box.right<=parent.right&&box.bottom<=parent.bottom,'字幕超界')

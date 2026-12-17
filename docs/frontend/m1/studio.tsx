@@ -3,7 +3,8 @@ import {createRoot} from 'react-dom/client'
 import {api,ApiError,cut,validateProject,newer,acceptArtifact,checkMedia,type Sources,type Project,type Render} from './e01.ts'
 import {delay,refresh,selectFiles,type Row} from './importer.ts'
 import {canExport,canProcess} from './upload.ts'
-import {intentFor,restoreIntent,resolveJob,verifiedBlob,type Intent} from './recovery.ts'
+import {intentFor,retryIntent,restoreIntent,resolveJob,verifiedBlob,type Intent} from './recovery.ts'
+import {watchExport,type ExportView} from './monitor.ts'
 import {captionAt,captionPlan,correction,frameUs,originalPdf} from './captions.ts'
 import {canInstall,canRender,captionChange,checkReceipt,conflictReason,type Receipt} from './history.ts'
 import './studio.css'
@@ -28,7 +29,10 @@ function Studio(){
   const [project,setProject]=useState<Project>()
   const [past,setPast]=useState<Project>()
   const writeKey=useRef('')
-  const [artifact,setArtifact]=useState<{revision:string,url:string}>()
+  const [artifact,setArtifact]=useState<{revision:string,jobId:string,url:string}>()
+  const [task,setTask]=useState<ExportView>()
+  const [resume,setResume]=useState<Intent>()
+  const watcher=useRef<ReturnType<typeof watchExport>|undefined>(undefined)
   useEffect(()=>()=>{if(artifact)URL.revokeObjectURL(artifact.url)},[artifact])
   const storage=useRef('')
   const [mode,setMode]=useState(0)
@@ -115,6 +119,7 @@ function Studio(){
     if(!canInstall(revision.current,p.revision))return
     if(revision.current!==p.revision){
       setArtifact(undefined);setFrame(-1);setCross(false)
+      setTask(undefined);setResume(undefined)
       select('a');save([initial]);setDraft('')
       setPast(undefined);writeKey.current=''
     }
@@ -146,47 +151,71 @@ function Studio(){
     catch(e){if(errorText(e)!=='PROJECT_NOT_GENERATED')throw e}
   })},[])
 
+  async function showArtifact(r:string,job:Render){
+    if(job.state!=='succeeded'||!job.artifactId||!job.sha256)throw Error('缺少导出文件编号或摘要')
+    const url=api.artifact(job.artifactId)
+    const response=await fetch(url,{headers:{Range:'bytes=0-0'},cache:'no-store',redirect:'error'})
+    await checkMedia(response,r,job.sha256)
+    const file=await verifiedBlob(await fetch(url,{cache:'no-store',redirect:'error'}),r,job.sha256)
+    const head=validateProject(await api.head())
+    if(!acceptArtifact(revision.current,r,head.revision)){
+      install(head)
+      setNote('工程已更新，旧成片未装入当前播放器')
+      return false
+    }
+    evidence.artifacts.push({revision:r,jobId:job.jobId,artifactId:job.artifactId,sha256:job.sha256})
+    setArtifact({revision:r,jobId:job.jobId,url:URL.createObjectURL(file)})
+    return true
+  }
   async function renderVersion(p:Project,intent:Intent=intentFor(p.revision)){
     const r=p.revision
     if(!canRender(r)||r!==revision.current)throw Error('只能导出当前的底片版本')
-    setNote('正在请求 '+r+' 的固定版本导出')
+    setTask(undefined)
+    setNote(intent.jobId?'正在查询 '+r+' 的原导出任务':'正在请求 '+r+' 的固定版本导出')
+    setResume(intent)
     sessionStorage.setItem(storage.current,JSON.stringify(intent))
-    const jobId=await resolveJob(intent,api.export)
-    sessionStorage.setItem(storage.current,JSON.stringify({...intent,jobId}))
-    const cursor={revision:r,jobId,seq:-1}
-    for(let n=0;n<180;n++){
-      const job:Render=await api.render(jobId)
-      const actual=job.revision??job.baseRevision
-      if(revision.current!==r)return
-      const event={revision:actual??'',baseRevision:job.baseRevision,jobId:job.jobId,seq:job.seq}
-      if(newer(cursor,event)){
-        cursor.seq=event.seq
-        setNote([r,job.stage,job.state].join(' · '))
-        if(job.state==='failed'||job.state==='cancelled')throw Error(job.error?.message||job.state)
-        if(job.state==='succeeded'){
-          if(!job.artifactId||!job.sha256)throw Error('缺少导出文件编号或摘要')
-          const response=await fetch(api.artifact(job.artifactId),{
-            headers:{Range:'bytes=0-0'},cache:'no-store',redirect:'error'
-          })
-          await checkMedia(response,r,job.sha256)
-          const file=await verifiedBlob(await fetch(api.artifact(job.artifactId),
-            {cache:'no-store',redirect:'error'}),r,job.sha256)
-          const head=validateProject(await api.head())
-          if(!acceptArtifact(revision.current,r,head.revision)){
-            install(head)
-            setNote('工程已更新，旧成片未装入当前播放器')
-            return
-          }
-          const result={revision:r,jobId,artifactId:job.artifactId,sha256:job.sha256}
-          evidence.artifacts.push(result)
-          setArtifact({revision:r,url:URL.createObjectURL(file)})
-          setNote(r+' 导出已完成，播放器读取服务端文件')
-          return
-        }
-      }
-      await delay(500)
+    let jobId:string
+    try{jobId=await resolveJob(intent,api.export)}
+    catch(error){
+      setNote('未取得导出任务编号，可用原请求继续确认。'+errorText(error))
+      return
     }
-    throw Error('等待导出超时，请重新查询')
+    const submitted={...intent,jobId}
+    sessionStorage.setItem(storage.current,JSON.stringify(submitted))
+    setResume(submitted)
+    const monitor=watchExport(r,jobId,api,view=>{
+      setTask(view)
+      if(view.phase==='cancelling')setNote('已请求取消，正在等待服务端确认')
+      else if(view.phase==='checking')setNote('暂未确认结果，正在重查原任务')
+      else if(view.phase==='finished')setNote('已收到终态，正在核对结果')
+      else setNote(r+' · '+(view.job.state==='queued'?'等待导出':view.job.stage==='verify'?'正在核验成片':'正在生成成片'))
+    })
+    watcher.current=monitor
+    const job=await monitor.done
+    watcher.current=undefined
+    if(revision.current!==r)return
+    if(!job){
+      setTask(undefined)
+      setNote('暂未确认导出结果，请继续查询原任务')
+      return
+    }
+    setResume(undefined)
+    if(job.state==='succeeded'){
+      if(await showArtifact(r,job))setNote(r+' 导出已完成，播放器读取服务端文件')
+      return
+    }
+    let message=job.state==='cancelled'?'已取消本次导出，不会发布新成片。编码可能仍在收尾。':
+      '本次导出失败。'+(job.error?.message??'请检查素材和服务状态。')
+    if(!artifact&&intent.previousJobId){
+      // A retry can be cancelled after a refresh. Recheck the earlier file independently.
+      try{
+        const old=await api.render(intent.previousJobId)
+        if(old.state!=='succeeded'||!newer({revision:r,jobId:intent.previousJobId,seq:-1},
+          {...old,revision:old.revision??old.baseRevision??''}))throw Error('上一份成片的回执不符')
+        if(!await showArtifact(r,old))return
+      }catch(error){message+=' 上一份成片未加载。'+errorText(error)}
+    }
+    setNote(message)
   }
   async function applyCut(p:Project){
     const body=cut(p)
@@ -290,11 +319,20 @@ function Studio(){
         <strong>{project.revision}　{project.clips.map(c=>c.id).join(' · ')}</strong>
         {canRender(project.revision)&&<>
           <button disabled={busy||!ready||project.revision!=='r1'} onClick={()=>run(()=>applyCut(project))}>剪掉开头 1 秒</button>
-          <button className="primary" disabled={busy||!ready} onClick={()=>run(()=>renderVersion(project))}>导出并回放 {project.revision}</button>
+          <button className="primary" disabled={busy||!ready} onClick={()=>run(()=>renderVersion(project,
+            resume??(task?retryIntent(project.revision,artifact?.jobId):intentFor(project.revision))))}>
+            {resume?'继续查询':task?'再次导出':'导出并回放'} {project.revision}
+          </button>
           {project.revision==='r2'&&<button disabled={busy} onClick={()=>run(replayOld)}>回查旧版本</button>}
         </>}
       </>}
     </div>
+    {task&&<div className="export-job" data-job={task.job.jobId} data-state={task.job.state}
+      data-stage={task.job.stage} data-seq={task.job.seq} data-phase={task.phase}>
+      {task.phase!=='finished'&&<button disabled={task.phase!=='active'}
+        onClick={()=>void watcher.current?.cancel()}>{task.phase==='active'?'取消导出':'正在确认结果…'}</button>}
+      {artifact&&task.job.jobId!==artifact.jobId&&<small>正在保留上一份已核验的 {artifact.revision} 成片</small>}
+    </div>}
     {project&&<>
       {project.caption?<section className="snapshot" data-revision={project.revision}>
         <strong>已保存的字幕 · {project.revision}</strong>
@@ -327,7 +365,7 @@ function Studio(){
           </div>
           <p>{frame>=0?('第 '+frame+' 帧 · '+(frame*frameUs/1e6).toFixed(2)+' 秒 · 片段 '+current):
             src?'等待画面':'等待当前版本导出'}</p>
-          {src&&<a href={src} download={'E01-'+project.revision+'.mp4'}>下载已核验的 {project.revision} 成片</a>}
+          {src&&<a href={src} data-job={artifact?.jobId} download={'E01-'+project.revision+'.mp4'}>下载已核验的 {project.revision} 成片</a>}
           {src&&<p><small>底片自带合成标记。黑底字幕仅在此处预览，下载文件不含字幕浮层。</small></p>}
         </section>
         <aside>
