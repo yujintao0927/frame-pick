@@ -1,0 +1,99 @@
+# 导出试渲染输入 · 给媒体组的调用方法
+
+仅用于本地合成 E01，不新增 HTTP 接口、不写业务库、不读取凭据或私人素材。普通 `POST P/jobs` 仍只接受无字幕 `r1`、`r2`；`r3`、`r4` 仍返回 `422 INVALID_EXPORT`，数据库只登记 `r1`/`r2` 成片。本工具从临时 PostgreSQL 读取固定 `r4`/`r3`/`r2` 快照和已登记的 `r2` 底片，输出单版试渲染请求 JSON 与底片。
+
+## 一、生成输入
+
+在 `backend` 仓库根目录操作，准备与 [E01.md](E01.md) 相同的本地媒体环境。需要 `FP_MEDIA_WORKER`（媒体组 `worker.py`）、`FP_MEDIA_PYTHON`、`FP_FONT` 和 PATH 中的 FFmpeg/FFprobe 9.1；合成源可由测试生成，也可把 `FP_E01_SOURCES` 指向已有十源目录（含 `manifest.json` 和十个 `*.mov`）。不设置 `FP_E01_SOURCES` 时会调用媒体工作区生成十份合成源。
+
+```powershell
+$py = "$env:TEMP/fp-m1-b2a4/Scripts/python.exe"
+$env:FP_MEDIA_WORKER = (Resolve-Path ../media-engine/experiments/media-engine/worker.py).Path
+$env:FP_MEDIA_PYTHON = "$env:TEMP/fp-media-env/Scripts/python.exe"
+$env:FP_FONT = "$env:TEMP/fp-media-env/NotoSansCJKsc-Regular.otf"
+$env:PATH = "$env:TEMP/fp-media-env/ffmpeg-9.1-essentials_build/bin;$env:PATH"
+# 可选：已有合成源目录；不设则自动生成
+# $env:FP_E01_SOURCES = "$env:TEMP/fp-sources-existing"
+# 可选：共享契约目录，默认 ../architecture/contracts
+# $env:FP_TRIAL_CONTRACTS = (Resolve-Path ../architecture/contracts).Path
+$out = Join-Path $env:TEMP ("fp-trial-inputs-" + [guid]::NewGuid())
+& $py -B experiments/backend-import/trial.py inputs $out
+if ($LASTEXITCODE) { throw "Trial inputs failed" }
+```
+
+`inputs` 会启动一次全新的临时 PostgreSQL（Docker `postgres:16-alpine`，tmpfs，随机口令和端口），生成十份合成源并导入验证，执行真实 B1 `generate`、首秒剪辑 `r1 → r2`、真实媒体 worker 的 `r1`/`r2` 普通导出，再通过 `POST P/edits` 保存 `r3`、撤销得到 `r4`。随后验证 `r3`/`r4` 普通导出仍为 `422 INVALID_EXPORT`，且 `exports` 只有 `r1`/`r2` 两条成功登记。临时数据库、容器、运行目录在退出时自动清理，只保留请求的输出目录。
+
+输出目录必须不存在，生成后包含：
+
+| 文件 | 内容 |
+|---|---|
+| `base.mp4` | 临时库中已登记的 `r2` 无字幕成片字节，`sha256=5ebd663181e1…`，275 帧、528000 采样、音频摘要 `97e7584146a7…` |
+| `r2.json` | 目标版本 `r2` 的单版试渲染请求 |
+| `r3.json` | 目标版本 `r3` 的单版试渲染请求（`pdf` 显示“文件”） |
+| `r4.json` | 目标版本 `r4` 的单版试渲染请求（撤销后显示“文牛”，快照仍为 `r4`） |
+
+标准输出打印 JSON：`output`、`sourceArtifactId`（临时库真实 `exports.id`，保留在请求中）、`files`、三版 `plans`（`planId`）。
+
+## 二、单版 JSON 约定
+
+每份 `<rev>.json` 即该版本的完整试渲染输入，字段固定：
+
+- `schemaVersion=1`、`projectId="synthetic-E01"`、`simulated=true`、`reviewOnly=true`。
+- `jobId`：形如 `trial-r4-export-<32位hex>`，含目标版本和真实底片 ID，三版互不相同；媒体组必须原样用于回执。
+- `revision`：目标字幕版本 `r2`/`r3`/`r4`；`baseVideoRevision` 恒为 `r2`。
+- `sourceArtifactId`：临时 PostgreSQL 中已登记 `r2` 底片的真实 `exports.id`（不是样例占位 `clean-r2`/`trial-r2`）；回执必须原样返回。
+- `planId`：`{project,base,profile,words,references,visible}` 按 ASCII 键递归升序、紧凑 UTF-8 JSON、中文不转义、无换行后的 SHA-256；与 architecture `caption-trial.json` 的 `r2`/`r3`/`r4` 对应值逐字节相同。
+- `profileRef`、`mediaCase`、`displayText`、`lines`、`observedFrames`、`pcmSHA256`：与 architecture `caption-trial.json` 对应版本行一致。
+- `project`：从临时库读取并已与 `caption-history.json`/`e01.json` 逐字段核对的固定快照（`r2` 无 `caption`，`r3`/`r4` 带单个 `pdf` `caption`）。
+- `base`、`profile`、`words`、`references`、`visible`：与 architecture 绑定结构一致。`base` 保持固定样例描述符 `clean-r2` 以维持 `planId`；真实底片 ID 单独由 `sourceArtifactId` 保留，底片文件是 `base.mp4`。`references` 的 `pdf` 使用目标版本快照的 `caption`（`r2` 使用原模拟引用）。`visible` 每项含 `id`、`projectUs`、`frames`、`lines`，其中 `lines` 按 `displayText` 分行。
+- `baseVideo`：固定为 `"base.mp4"`。
+
+三份请求各自独立渲染；`r2` 与 `r4` 显示文本虽相同、成片字节也相同，但 `revision`、`project`、`jobId`、`planId`、`sourceArtifactId` 绑定不同，不能互换回执或下载。
+
+## 三、回执与校验
+
+媒体组对每份请求渲染并验收后，回执 JSON 应包含以下顶层字段（可选附加 `download`）：
+
+```json
+{
+  "revision": "r4",
+  "baseVideoRevision": "r2",
+  "jobId": "trial-r4-export-<32位hex>",
+  "planId": "...",
+  "profileRef": "mock-footer-180p25-v1",
+  "mediaCase": "r2-regular",
+  "displayText": "第三步，复查 PDF 文牛是否能打开。",
+  "lines": { "...": ["..."] },
+  "observedFrames": { "...": [0, 10] },
+  "pcmSHA256": "97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e",
+  "sourceArtifactId": "export-<32位hex>",
+  "result": {
+    "jobId": "trial-r4-export-<32位hex>",
+    "revision": "r4",
+    "baseRevision": "r4",
+    "planId": "...",
+    "profileRef": "mock-footer-180p25-v1",
+    "seq": 1,
+    "state": "succeeded",
+    "stage": "verify",
+    "artifactId": "trial-r4-export-<32位hex>",
+    "sha256": "<实算成片摘要>"
+  }
+}
+```
+
+`download` 若提供，必须是 `{"artifactId": 同 result.artifactId, "X-Revision": 目标版本, "ETag": "\"<sha256>\"", "sha256": "<sha256>"}`。
+
+后端可用同一脚本离线校验（不连接数据库、不发网络请求）：
+
+```powershell
+& $py -B experiments/backend-import/trial.py verify "$out/r4.json" "$out/r4-receipt.json" --video "$out/r4.mp4"
+```
+
+`verify` 核对请求与回执的版本、任务、计划、底片来源 `sourceArtifactId`、显示文本/分行/帧区间/音频摘要、固定样例预期的逐版摘要及可选下载头；任一不符（包括把 `r2` 回执交给 `r4`，即使文件字节相同）均以非零退出或 `ValueError` 拒绝。不传 `--video` 时以回执 `result.sha256` 作为校验摘要；传入时实算文件 SHA-256 再比对。
+
+## 四、拒绝条件与边界
+
+`trial.publish(db, contracts(), source, outdir)`（命令行内部使用同一校验）在写任何文件前检查：固定 `r2`/`r3`/`r4` 快照与共享契约逐字段一致；`refs` 在三版一致；逐源读取/渲染授权 `can_read`/`can_render`、owner/project/upload `ready`、授权版本 `version`、资产验证状态与 `epoch`、原件与预期/记录摘要、完整证据 `bindings`/`current`/`renderResult`/`verifyResult` 与登记结果 `result`/`digest`/`evidence` 全部通过；底片必须是 `state='succeeded'` 的 `r2` 产物且 ID 等于 `source`。任一变更或错版均拒绝且不创建输出目录。
+
+边界：仅固定 E01 合成素材、固定 mock 字幕与固定媒体配置；不提供 HTTP 试渲染接口，不实现通用字幕渲染、断词修复或发布流程，也不改变普通 `r1`/`r2` 导出能力。
