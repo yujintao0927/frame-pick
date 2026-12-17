@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frame Pick · 简历三步法</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 "Microsoft YaHei",sans-serif;background:#efefed;color:#212327}
+button,input{font:inherit;color:inherit}
+button{background:transparent;border:1px solid transparent;padding:7px 11px;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #428bee}
+nav,header,.row,footer,.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{padding:9px 2%;background:#e6e6e2;color:#343439;font-size:13px}
+nav button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #0002}
+.push{margin-left:auto}
+main{--bg:#121614;--panel:#1c221f;--ink:#f0f4ed;--dim:#abb7b1;--line:#38413d;--hot:#cff389;--on:#152010;background:var(--bg);color:var(--ink);padding:0 3% 24px}
+.B{--bg:#f6f3ec;--panel:#fffdf7;--ink:#2a2823;--dim:#696458;--line:#dad4c8;--hot:#923c27;--on:white}
+.C{--bg:#11131a;--panel:#1d212b;--ink:#eff2fa;--dim:#acb7ce;--line:#363d4b;--hot:#99c4ff;--on:#132039;padding:0 1.5% 15px}
+header{border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:18px}
+.logo{font:bold 19px Arial;letter-spacing:-.8px}
+.logo:before{content:"";display:inline-block;width:16px;height:15px;transform:skew(-20deg);background:linear-gradient(90deg,var(--hot) 40%,transparent 40% 60%,var(--hot) 60%);margin-right:8px}
+small,.sub,time{font-size:12px;color:var(--dim)}
+time{font-family:Consolas,monospace}
+main button{border-color:var(--line)}
+button:hover:not(:disabled){box-shadow:inset 0 0 0 1px currentColor}
+.primary{background:var(--hot);color:var(--on);font-weight:bold}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,27%);gap:20px;align-items:start}
+.B .grid{grid-template-columns:1fr 1fr}
+.B aside{grid-column:1;grid-row:1}
+.C .grid{grid-template-columns:minmax(0,1fr) 32%}
+.C .viewer{width:min(100%,680px);margin:auto}
+.screen{aspect-ratio:16/9;position:relative;overflow:hidden;background:#eadaaf;color:#242320;container-type:inline-size;border-radius:4px}
+.poster{height:100%;padding:5% 6%;background:linear-gradient(114deg,#f8e8bf 0 58%,#ee683d 58%);font-weight:700}
+.poster.alt{background:linear-gradient(114deg,#e4f4e7 0 58%,#5b9f8d 58%)}
+.eyebrow{font: bold 2cqw/1.4 Arial;letter-spacing:.2em;border-top:.45cqw solid;padding-top:1.5cqw;width:48%}
+.poster h1{font-size:6cqw;line-height:1.16;letter-spacing:-.25cqw;margin:5% 0 3%}
+.note{font-size:2.2cqw}
+.sheet{position:absolute;right:10%;top:12%;width:31%;height:68%;padding:3%;background:#fffdf2;transform:rotate(8deg);box-shadow:1cqw 1.5cqw #43271e38;font:bold 3.2cqw Arial}
+.sheet i{display:block;height:1.2cqw;margin-top:2cqw;background:#d5d0be}
+.sheet i:nth-child(odd){width:68%}
+.sheet i:nth-child(3){background:#fa8a57;width:90%;outline:1cqw solid #ffdfa9}
+.sheet b{display:block;font:900 8cqw/1 Arial;position:absolute;bottom:5%;right:-12%;color:white;background:#20231f;padding:1.5cqw;border-radius:50%;transform:rotate(-17deg)}
+.caption{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);background:#141613ed;color:white;font-size:2.7cqw;width:max-content;max-width:94%;text-align:center;padding:.2em .7em}
+.controls{padding:12px 0}
+input[type=range]{min-width:70px;flex:1;accent-color:var(--hot)}
+aside,.box{background:var(--panel);padding:18px;border:1px solid var(--line);border-radius:8px}
+h2,h3,p{margin:0 0 12px}
+h2{font-size:19px}h3{font-size:15px}
+.line{display:flex;text-align:left;width:100%;border:none;border-radius:0;gap:12px;padding:10px 6px;align-items:baseline}
+.line.active{background:color-mix(in srgb,var(--hot) 12%,transparent);box-shadow:inset 3px 0 var(--hot)}
+.B .line{font:17px/1.8 Georgia,"SimSun",serif;padding:11px}
+hr{border:0;border-top:1px solid var(--line);margin:15px 0}
+em{color:var(--hot);font-style:normal}
+footer{margin-top:14px}
+.track{display:flex;gap:2px;position:relative;margin:5px 0}
+.track button{min-width:0;padding:6px 0;overflow:hidden;white-space:nowrap;border-radius:3px;background:#364e70;color:white;font-size:12px}
+.track button.active{outline:2px solid var(--hot);outline-offset:-2px}
+.track button.audio{background:#27534f;display:flex;align-items:center;justify-content:space-evenly;height:38px}
+.audio i{width:2px;background:#85dcc2}
+.track button.words{background:#56436a}
+.playhead{position:absolute;top:-2px;bottom:-2px;border-left:2px solid #ff714c;pointer-events:none}
+.lane{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center}
+input[type=text]{width:100%;background:var(--bg);border:1px solid var(--dim);padding:10px;border-radius:5px;margin-bottom:10px}
+.box{margin-top:14px}
+progress{width:100%;accent-color:var(--hot)}
+@media(max-width:820px){
+.grid,.B .grid,.C .grid{grid-template-columns:100%;gap:10px}
+.B aside{grid-row:auto}
+.B .line{font-size:15px;padding:6px}
+header{padding:10px 0;margin-bottom:10px}
+nav,header,.row,footer{gap:5px}
+button{padding:8px;font-size:13px}
+aside,.box{padding:12px}
+nav small{width:100%}
+}
+</style>
+<nav aria-label="比较布局">
+<button data-act="A">A　看片</button><button data-act="B">B　读稿</button><button data-act="C">C　多轨</button>
+<small class="push">交互样片 · 虚构时间与画面 · 无声</small>
+</nav>
+<main id="app"></main>
+<script>
+const app=document.querySelector('main')
+const original={
+ a:'为什么投了简历没回音？',j:'第一步，先看岗位要求，不要所有岗位都用同一份简历。',
+ g:'第二步，写清自己做了什么。',f:'第二步，把自己做的事情写清楚。',
+ d:'补充第二步，涉及团队成果要说清个人贡献。',h:'第三步，复查文件是否能打开。',i:'最后，投递前把这三步再过一遍。'
+}
+const titles={a:'投了简历<br>没回音？',j:'先看清<br>岗位要求',g:'写清楚<br>你做了什么',f:'写清楚<br>你做了什么',d:'团队成果<br>个人贡献',h:'再检查<br>文件能打开吗',i:'投递之前<br>再过一遍'}
+const lengths={a:3,j:6,g:4,f:5,d:5,h:4,i:4}
+let mode='A',panel='',t=10,timer,historyStack=[],notice='',stage=0
+let state={ids:['a','j','g','h','i'],caps:{},alt:{}}
+const total=()=>state.ids.reduce((v,k)=>v+lengths[k],0)
+const start=k=>state.ids.slice(0,state.ids.indexOf(k)).reduce((v,x)=>v+lengths[x],0)
+const current=()=>state.ids.find(k=>t<start(k)+lengths[k])||state.ids.at(-1)
+const clock=v=>'00:'+String(Math.floor(v)).padStart(2,'0')
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(id,label,css='',disabled=false)=>`<button data-act="${id}" class="${css}" ${disabled?'disabled':''}>${label}</button>`
+function stop(){clearInterval(timer);timer=null}
+function save(label){
+ historyStack.push({state:structuredClone(state),t,label})
+ notice=label
+}
+function review(){
+ const missing=!state.ids.includes('d'),other=state.ids.includes('g')?'f':'g'
+ return `<h2>未采用 · ${missing?5:4} 段</h2>
+ ${missing?`<p><em>可能漏了补充 · 源 d</em></p><p>“${original.d}”</p><p class="sub">与第二步相似，但多了个人贡献。放回第二步之后，后续内容推迟 5 秒。</p>${btn('restore','恢复这句 · +5 秒','primary')}<hr>`:''}
+ <p>另一遍录音 · 源 ${other}</p><p>“${original[other]}”</p>
+ ${btn('take','换用这一遍 · '+(other==='f'?'+1':'−1')+' 秒')}
+ <details><summary>另有 3 段试音、口误与中断</summary>
+ <p>e　试音，重新开始。<br>c　所有岗位都用一份简历……这句说反了。<br>b　第一步，先看……等我一下。</p></details>`
+}
+function tool(k){
+ switch(panel){
+ case 'caption':return `<label>只改字幕 · 声音和时长不变<input type="text" id="field" maxlength="36" value="${esc(state.caps[k]||original[k])}"></label>${btn('apply','保存字幕','primary')}`
+ case 'ai':return `<label>仅修改源 ${k} · 模拟识别两种指令<input id="field" type="text" value="换成绿色简历图"></label><p class="sub">也可输入“恢复补充”。不会发送到模型。</p>${btn('ask','查看差异','primary')}`
+ case 'diff':return `<p>${clock(start(k))} – ${clock(start(k)+lengths[k])} · 只换本句画面为绿色简历图，声音与字幕保留。</p>${btn('green','应用换图','primary')}`
+ case 'versions':return '<h3>本次修改 · 刷新清空</h3>'+historyStack.map((v,i)=>`<p>第 ${i+1} 次 · ${v.label}</p>`).join('')+btn('undo','撤销最近一次','',!historyStack.length)
+ case 'export':return `<h3>检查导出 · 16∶9 · ${clock(total())}</h3><p>${state.ids.includes('d')?'已包含个人贡献。':'仍缺个人贡献，建议先恢复补充。'} 样片不生成文件。</p>`
+ case 'import':return [
+ '<h3>模拟导入 · E01</h3><p>10 段口播，按上传顺序 h c a g d i b f j e。源 d 上传中断，关页后需重选同一文件。</p>'+btn('next','重选 d 并补传缺块'),
+ '<p>源 d 已上传完，服务器正在合并。任务 j1 已提交，可以关闭页面，返回后查询。</p>'+btn('next','模拟返回并查 j1'),
+ '<p>9 段可用 · 源 d 探测中，暂不能剪辑。</p>'+btn('next','模拟探测失败'),
+ '<p>源 d 探测失败 · 服务暂不可用。原文件已收到，无需再传。</p>'+btn('next','重试探测'),
+ '<p>新任务 j2 正在探测 d，原任务 j1 保留失败记录。</p>'+btn('next','查看探测结果'),
+ '<p>10 / 10 已就绪 · 无需手动排序</p>'+btn('next','开始创作','primary'),
+ '<h3>正在听写 · 7 / 10</h3><progress max="10" value="7"></progress><p>模拟后台任务，实际刷新会重置样片。</p>'+btn('next','模拟离开后返回'),
+ '<p>初版已就绪。返回当前演示工程，保留已有操作。</p>'+btn('close','看成片','primary')
+ ][stage]
+ default:return ''
+ }
+}
+function tracks(k){
+ return ['画面','字幕','人声'].map((name,i)=>`<div class="lane"><small>${name}</small><div class="track">${state.ids.map(x=>{
+ const wave=Array.from({length:24},(_,j)=>`<i style="height:${4+(j*37+x.charCodeAt(0))%20}px"></i>`).join('')
+ return `<button aria-label="${name} 源 ${x}" data-act="seek-${x}" class="${['','words','audio'][i]} ${x===k?'active':''}" style="flex:${lengths[x]}">${i===2?wave:i?esc((state.caps[x]||original[x]).slice(0,6)):x+' · '+lengths[x]+'s'}</button>`
+ }).join('')}<span class="playhead" style="left:${100*t/total()}%"></span></div></div>`).join('')
+}
+function render(){
+ const k=current(),missing=!state.ids.includes('d'),focus=document.activeElement?.dataset.act
+ app.className=mode
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.act===mode))
+ const script=state.ids.map(x=>btn('seek-'+x,`<time>${clock(start(x))}</time> ${original[x]}`,'line '+(x===k?'active':''))).join('')
+ const side=panel?tool(k)+btn('close','返回'):mode==='A'?review():mode==='B'?'<h2>简历三步法</h2>'+script: `
+ <h2>片段 ${k}　<time>${clock(start(k))} → ${clock(start(k)+lengths[k])}</time></h2>
+ <p>${original[k]}</p><p class="sub">源 ${k} · 画面与人声关联</p>${btn('swap','只换本句画面')}`
+ app.innerHTML=`<header><span class="logo">Frame Pick</span>${btn('import','导入演练')}<strong>简历三步法</strong>
+ <div class="push"></div>${btn('undo','撤销','',!historyStack.length)}${btn('versions','历史 '+historyStack.length)}${btn('export','检查导出','primary')}</header>
+ <div class="grid"><section class="viewer">
+ <div class="screen"><div class="poster ${state.alt[k]?'alt':''}">
+ <div class="eyebrow">CAREER NOTES　/　01</div><h1>${titles[k]}</h1><div class="note">求职笔记　／　简历三步法</div>
+ <div class="sheet">RESUME<i></i><i></i><i></i><i></i><i></i><b>${({a:'?',j:'01',g:'02',f:'02',d:'02',h:'03',i:'✓'})[k]}</b></div></div>
+ <div class="caption">${esc(state.caps[k]||original[k])}</div></div>
+ <div class="controls">${btn('play',timer?'暂停':'播放')}<time>${clock(t)}</time>
+ <input aria-label="播放位置" type="range" min="0" max="${total()}" value="${t}"><time>${clock(total())}</time></div>
+ <div class="row">${btn('caption','改字幕')}${btn('ai','对 AI 说')}${mode!=='C'?btn('swap','换图'):''}${mode!=='A'?btn('review',missing?'未采用 5 · 查补充':'未采用 4',missing?'primary':''):''}</div>
+ </section><aside>${panel==='review'?review()+btn('close','返回'):side}</aside></div>
+ <div role="status"><em>${notice}</em></div>
+ ${mode==='C'?'<hr>'+tracks(k):''}
+ <footer><small>源 ${k} · ${state.ids.length} 段已采用 · ${missing?'误删演练，缺少补充':'补充已恢复'} · 仅本页暂存</small>${btn('reset','重置演练','push')}</footer>`
+ if(focus)app.querySelector('[data-act="'+focus+'"]')?.focus({preventScroll:true})
+}
+function act(id){
+ const k=current()
+ const playing=!!timer
+ stop()
+ notice=''
+ if(['A','B','C'].includes(id)){
+  const field=document.querySelector('#field')
+  const draft=field?.value
+  mode=id
+  if(!field)panel=''
+  render()
+  if(field)document.querySelector('#field').value=draft
+  return
+ }
+ else if(id.startsWith('seek-')){t=start(id.slice(5));panel=''}
+ else if(id==='play'){
+  panel=''
+  if(!playing){
+   if(t>=total())t=0
+   timer=setInterval(()=>{t++;if(t>=total())stop();render()},1000)
+  }
+ }else if(id==='restore'&&!state.ids.includes('d')){
+  save('恢复补充 · 后续推迟 5 秒');state.ids.splice(3,0,'d');t=start('d');panel=''
+ }else if(id==='take'){
+  save('换用另一遍第二步');state.ids[2]=state.ids[2]==='g'?'f':'g';t=start(state.ids[2]);panel=''
+ }else if(id==='undo'){
+  const prev=historyStack.pop()
+  if(prev){state=prev.state;t=prev.t;notice='已撤销 · '+prev.label}
+  panel=''
+ }else if(id==='apply'||id==='ask'){
+  const v=document.querySelector('#field').value.trim()
+  if(id==='apply'&&v){save('更正字幕 · 音画未变');state.caps[k]=v;panel=''}
+  else if(id==='ask'&&v==='换成绿色简历图')panel='diff'
+  else if(id==='ask'&&v==='恢复补充'&&!state.ids.includes('d'))panel='review'
+  else {document.querySelector('[role=status]').textContent='请检查输入或确认补充是否已恢复。';return}
+ }else if(id==='swap'||id==='green'){
+  if(id==='swap'||!state.alt[k]){save('替换画面 · 保留声音');state.alt[k]=id==='green'||!state.alt[k]}
+  else notice='已是绿色简历图'
+  panel=''
+ }else if(id==='reset'){
+  state={ids:['a','j','g','h','i'],caps:{},alt:{}};historyStack=[];t=10;panel=''
+ }else if(id==='next')stage++
+ else if(id==='close')panel=''
+ else {panel=id;stage=0}
+ render()
+ if(id==='caption'||id==='ai')document.querySelector('#field').focus()
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(b&&!b.disabled)act(b.dataset.act)
+})
+app.addEventListener('input',e=>{
+ if(e.target.type==='range'){
+  stop()
+ }
+})
+app.addEventListener('change',e=>{
+ if(e.target.type==='range'){
+  t=Number(e.target.value);panel='';notice=''
+  render();app.querySelector('[type=range]').focus({preventScroll:true})
+ }
+})
+render()
+</script>
+</html>
