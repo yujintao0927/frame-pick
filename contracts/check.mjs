@@ -3,6 +3,7 @@ import {isDeepStrictEqual as equal} from "node:util";
 import assert from "node:assert/strict";
 import {checkE01} from "./e01_checks.mjs";
 import {checkRecovery} from "./recovery_checks.mjs";
+import {checkCaptions} from "./caption_checks.mjs";
 
 function check(ok, reason) {
   if (!ok) throw new Error(reason);
@@ -136,3 +137,4 @@ run(read("m1.json"), "reject.json", validate);
 const e01 = read("e01.json");
 run(e01, "e01-reject.json", checkE01);
 run(read("recovery.json"), "recovery-reject.json", trace => checkRecovery(trace, e01));
+run(read("captions.json"), "captions-reject.json", sample => checkCaptions(sample, e01));

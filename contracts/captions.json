@@ -1,0 +1,98 @@
+{
+  "projectId": "synthetic-E01",
+  "simulated": true,
+  "reviewOnly": true,
+  "words": [
+    {"id":"why","transcriptRef":"mock-a","begin":80000,"end":520000,"text":"为什么"},
+    {"id":"sent","transcriptRef":"mock-a","begin":600000,"end":1000000,"text":"投了"},
+    {"id":"cv","transcriptRef":"mock-a","begin":1000000,"end":1400000,"text":"简历"},
+    {"id":"reply","transcriptRef":"mock-a","begin":1501000,"end":1998000,"text":"没回音？"},
+    {"id":"job","transcriptRef":"mock-j","begin":0,"end":1320000,"text":"第一步，先看岗位要求。"},
+    {"id":"work","transcriptRef":"mock-g","begin":120000,"end":1600000,"text":"第二步，写清自己做了什么。"},
+    {"id":"team","transcriptRef":"mock-d","begin":371000,"end":1786000,"text":"说清个人贡献。"},
+    {"id":"check","transcriptRef":"mock-h","begin":137000,"end":700000,"text":"第三步，复查"},
+    {"id":"format","transcriptRef":"mock-h","begin":700000,"end":930000,"text":" PDF "},
+    {"id":"file","transcriptRef":"mock-h","begin":930000,"end":1200000,"text":"文牛"},
+    {"id":"open","transcriptRef":"mock-h","begin":1200000,"end":1917000,"text":"是否能打开。"},
+    {"id":"end","transcriptRef":"mock-i","begin":120000,"end":2000000,"text":"最后，再过一遍。"}
+  ],
+  "references": [
+    {"id":"why","clipId":"a","transcriptRef":"mock-a","wordIds":["why"],"displayText":"为什么","styleRef":"mock-footer-v1"},
+    {"id":"sent","clipId":"a","transcriptRef":"mock-a","wordIds":["sent"],"displayText":"投了","styleRef":"mock-footer-v1"},
+    {"id":"cv","clipId":"a","transcriptRef":"mock-a","wordIds":["cv"],"displayText":"简历","styleRef":"mock-footer-v1"},
+    {"id":"reply","clipId":"a","transcriptRef":"mock-a","wordIds":["reply"],"displayText":"没回音？","styleRef":"mock-footer-v1"},
+    {"id":"job","clipId":"j","transcriptRef":"mock-j","wordIds":["job"],"displayText":"第一步，先看岗位要求。","styleRef":"mock-footer-v1"},
+    {"id":"work","clipId":"g","transcriptRef":"mock-g","wordIds":["work"],"displayText":"第二步，写清自己做了什么。","styleRef":"mock-footer-v1"},
+    {"id":"team","clipId":"d","transcriptRef":"mock-d","wordIds":["team"],"displayText":"说清个人贡献。","styleRef":"mock-footer-v1"},
+    {"id":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文牛是否能打开。","styleRef":"mock-footer-v1"},
+    {"id":"end","clipId":"i","transcriptRef":"mock-i","wordIds":["end"],"displayText":"最后，再过一遍。","styleRef":"mock-footer-v1"}
+  ],
+  "cross": {
+    "words": [
+      {"id":"why","transcriptRef":"mock-a-cross","begin":80000,"end":520000,"text":"为什么"},
+      {"id":"sent","transcriptRef":"mock-a-cross","begin":600000,"end":1120000,"text":"投了"},
+      {"id":"cv","transcriptRef":"mock-a-cross","begin":1120000,"end":1400000,"text":"简历"},
+      {"id":"reply","transcriptRef":"mock-a-cross","begin":1501000,"end":1998000,"text":"没回音？"}
+    ],
+    "references": [
+      {"id":"why","clipId":"a","transcriptRef":"mock-a-cross","wordIds":["why"],"displayText":"为什么","styleRef":"mock-footer-v1"},
+      {"id":"sent","clipId":"a","transcriptRef":"mock-a-cross","wordIds":["sent"],"displayText":"投了","styleRef":"mock-footer-v1"},
+      {"id":"cv","clipId":"a","transcriptRef":"mock-a-cross","wordIds":["cv"],"displayText":"简历","styleRef":"mock-footer-v1"},
+      {"id":"reply","clipId":"a","transcriptRef":"mock-a-cross","wordIds":["reply"],"displayText":"没回音？","styleRef":"mock-footer-v1"}
+    ]
+  },
+  "plans": {
+    "r1-regular": {
+      "visible": [
+        {"id":"why","projectUs":[80000,520000],"frames":[2,13]},
+        {"id":"sent","projectUs":[600000,1000000],"frames":[15,25]},
+        {"id":"cv","projectUs":[1000000,1400000],"frames":[25,35]},
+        {"id":"reply","projectUs":[1501000,1998000],"frames":[38,50]},
+        {"id":"job","projectUs":[2000000,3320000],"frames":[50,83]},
+        {"id":"work","projectUs":[4120000,5600000],"frames":[103,140]},
+        {"id":"team","projectUs":[6371000,7786000],"frames":[160,195]},
+        {"id":"pdf","projectUs":[8137000,9917000],"frames":[204,248]},
+        {"id":"end","projectUs":[10120000,12000000],"frames":[253,300]}
+      ],
+      "orphanIds": [],
+      "cutWords": [],
+      "wordProjections": [{"clipId":"h","transcriptRef":"mock-h","wordId":"file","projectUs":[8930000,9200000],"cut":false}]
+    },
+    "r2-regular": {
+      "visible": [
+        {"id":"cv","projectUs":[0,400000],"frames":[0,10]},
+        {"id":"reply","projectUs":[501000,998000],"frames":[13,25]},
+        {"id":"job","projectUs":[1000000,2320000],"frames":[25,58]},
+        {"id":"work","projectUs":[3120000,4600000],"frames":[78,115]},
+        {"id":"team","projectUs":[5371000,6786000],"frames":[135,170]},
+        {"id":"pdf","projectUs":[7137000,8917000],"frames":[179,223]},
+        {"id":"end","projectUs":[9120000,11000000],"frames":[228,275]}
+      ],
+      "orphanIds": ["why","sent"],
+      "cutWords": [],
+      "wordProjections": [{"clipId":"h","transcriptRef":"mock-h","wordId":"file","projectUs":[7930000,8200000],"cut":false}]
+    },
+    "r2-cross": {
+      "visible": [{"id":"cv","projectUs":[120000,400000],"frames":[3,10]},{"id":"reply","projectUs":[501000,998000],"frames":[13,25]}],
+      "orphanIds": ["why","sent"],
+      "cutWords": ["sent"],
+      "wordProjections": [
+        {"clipId":"a","transcriptRef":"mock-a-cross","wordId":"sent","projectUs":null,"cut":true},
+        {"clipId":"a","transcriptRef":"mock-a-cross","wordId":"cv","projectUs":[120000,400000],"cut":false}
+      ]
+    }
+  },
+  "correction": {
+    "baseRevision": "r2",
+    "groupId": "mock-pdf",
+    "commands": [{"op":"correctCaption","captionId":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文件是否能打开。"}]
+  },
+  "otherInstance": {"clipId":"h-copy","assetId":"h","acceptsCorrection":false},
+  "corrected": {
+    "baseRevision": "r2",
+    "reference": {"id":"pdf","clipId":"h","transcriptRef":"mock-h","wordIds":["check","format","file","open"],"displayText":"第三步，复查 PDF 文件是否能打开。","styleRef":"mock-footer-v1"},
+    "clip": {"id":"h","assetId":"h","inUs":0,"outUs":2000000,"startUs":7000000},
+    "word": {"id":"file","transcriptRef":"mock-h","begin":930000,"end":1200000,"text":"文牛"}
+  },
+  "pcmSHA256": {"r2-regular":"97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e","r2-corrected":"97e7584146a75556d8deef152e35cecc256e3dcc3c2ee0a01a5e2c461616ba3e"}
+}

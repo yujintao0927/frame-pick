@@ -148,6 +148,7 @@ def run(base, rejects, checker):
 if __name__ == "__main__":
     from e01_checks import check_e01
     from recovery_checks import check_recovery
+    from caption_checks import check_captions
 
     base = json.loads((ROOT / "m1.json").read_text(encoding="utf8"))
     doc = (ROOT.parent / "docs/07-backend.md").read_text(encoding="utf8")
@@ -158,3 +159,5 @@ if __name__ == "__main__":
     run(e01, "e01-reject.json", check_e01)
     recovery = json.loads((ROOT / "recovery.json").read_text(encoding="utf8"))
     run(recovery, "recovery-reject.json", lambda trace: check_recovery(trace, e01))
+    captions = json.loads((ROOT / "captions.json").read_text(encoding="utf8"))
+    run(captions, "captions-reject.json", lambda sample: check_captions(sample, e01))

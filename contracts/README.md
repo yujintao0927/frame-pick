@@ -1,5 +1,7 @@
 # M1 跨端契约样例
 
+FP04 的[模拟词时与字幕纠错](captions.json)和 [50 个反例](captions-reject.json)单独读取 E01 两版工程。下方两条命令会核对切点、片段实例、版本和显示纠错。[复跑说明](../docs/architecture/captions.md)另附可选的媒体报告和实际解码校验。
+
 FP07/12 的[断线时序](recovery.json)和 [38 个反例](recovery-reject.json)复用 E01 编辑与回执。下方两条命令也会运行这组用例。[核对记录](../docs/architecture/recovery.md) 区分内存回放、服务端事务实测和待验收的浏览器行为。
 
 第三轮新增 [E01 正例](e01.json)、[60 个反例](e01-reject.json) 和[多源映射及实测说明](../docs/architecture/e01.md)。同一对命令依次运行原 M1 和 E01。E01 的 bindings/imports 是 AI 入口请求，decision/project/resolvedClips 是输出，其他字段仅供对应模块分段读取。不要把整份文件提交给任一接口。
