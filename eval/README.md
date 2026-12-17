@@ -2,6 +2,8 @@
 
 ## 运行与对接
 
+FP02/03 的 [44b3e2d 独立语义对照](../docs/evaluation/semantics.md) 使用 `python -B -X utf8 eval/semantics_eval.py --public` 复跑 E、R 原序。独立合成套件用 `--frozen`，旧封存套件由 main 单独使用 `--sealed`，两者均需预先记录的清单摘要。
+
 第三轮 E01 原版、剪短版的独立解码、前后端证据与故障注入见 [M1 联调验收](../docs/evaluation/e01.md)。以下命令只评文字片段。
 
 FP02/03 的 B1 与 guarded 对照见[乱序、误删与待核代价](../docs/evaluation/semantic.md)。本地已有算法提交 `3b9d8f5` 时，用 `python -B -X utf8 eval/semantic.py` 复跑公开部分；追加 `--sequence` 可独立核对 `e4dd26a` 的固定选段排序，脚本会补读 `6caf0f4` 并并列 B1、guarded、polarity 三路基线。私有封存对照只在本机用 `--sealed <目录> --sha256 <清单摘要> --sequence` 运行。
