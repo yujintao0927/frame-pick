@@ -126,12 +126,9 @@ def validate(data):
     check_verification(data["import"], data["verification"])
 
 
-if __name__ == "__main__":
-    base, cases = [json.loads((ROOT / name).read_text(encoding="utf8")) for name in ("m1.json", "reject.json")]
-    validate(base)
-    doc = (ROOT.parent / "docs/07-backend.md").read_text(encoding="utf8")
-    examples = [json.loads(x) for x in re.findall(r"```json\s*(.*?)```", doc, re.S)]
-    require(all(base["edit"][k] in examples for k in ("project", "request")), "07 drift")
+def run(base, rejects, checker):
+    cases = json.loads((ROOT / rejects).read_text(encoding="utf8"))
+    checker(base)
     for path, value, reason in cases:
         data = deepcopy(base)
         target = data
@@ -140,9 +137,20 @@ if __name__ == "__main__":
             target = target[int(key) if key.isdigit() else key]
         target[int(field) if field.isdigit() else field] = value
         try:
-            validate(data)
+            checker(data)
         except ValueError as exc:
             require(str(exc) == reason, f"{path}: {exc} != {reason}")
         else:
             raise AssertionError(path)
-    print(f"Python: 07 matched, M1 accepted, {len(cases)} rejected as expected")
+    print(f"Python: {rejects} positive accepted, {len(cases)} rejected as expected")
+
+
+if __name__ == "__main__":
+    from e01_checks import check_e01
+
+    base = json.loads((ROOT / "m1.json").read_text(encoding="utf8"))
+    doc = (ROOT.parent / "docs/07-backend.md").read_text(encoding="utf8")
+    examples = [json.loads(x) for x in re.findall(r"```json\s*(.*?)```", doc, re.S)]
+    require(all(base["edit"][k] in examples for k in ("project", "request")), "07 drift")
+    run(base, "reject.json", validate)
+    run(json.loads((ROOT / "e01.json").read_text(encoding="utf8")), "e01-reject.json", check_e01)

@@ -1,0 +1,174 @@
+{
+  "decision": {
+    "id": "E01",
+    "order": ["a","j","g","d","h","i"],
+    "drop": ["c","b","e","f"],
+    "review": [],
+    "metadata": {
+      "method": "B1",
+      "inputDigest": "49af23b6d27ac8e635efe6098f71630f889bcc7b2093245c60b15ada5887bd01",
+      "dropReasons": {"c":"restart","b":"restart","e":"restart","f":"similar_to:g"},
+      "similarity": {"f":0.667}
+    }
+  },
+  "project": {
+    "schemaVersion": 1,
+    "projectId": "synthetic-E01",
+    "revision": "r1",
+    "timeUnit": "us",
+    "clips": [
+      {"id":"a","assetId":"a","inUs":0,"outUs":2000000,"startUs":0},
+      {"id":"j","assetId":"j","inUs":0,"outUs":2000000,"startUs":2000000},
+      {"id":"g","assetId":"g","inUs":0,"outUs":2000000,"startUs":4000000},
+      {"id":"d","assetId":"d","inUs":0,"outUs":2000000,"startUs":6000000},
+      {"id":"h","assetId":"h","inUs":0,"outUs":2000000,"startUs":8000000},
+      {"id":"i","assetId":"i","inUs":0,"outUs":2000000,"startUs":10000000}
+    ],
+    "overlays": []
+  },
+  "bindings": [
+    {"sourceId":"h","assetId":"db-62","digestRef":"aaa9402664f1a41f40ebbc52c9993eb66aeb366602958fdfaa283b71e64db123"},
+    {"sourceId":"c","assetId":"db-27","digestRef":"2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"},
+    {"sourceId":"a","assetId":"db-13","digestRef":"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"},
+    {"sourceId":"g","assetId":"db-55","digestRef":"cd0aa9856147b6c5b4ff2b7dfee5da20aa38253099ef1b4a64aced233c9afe29"},
+    {"sourceId":"d","assetId":"db-34","digestRef":"18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4"},
+    {"sourceId":"i","assetId":"db-69","digestRef":"de7d1b721a1e0632b7cf04edf5032c8ecffa9f9a08492152b926f1a5a7e765d7"},
+    {"sourceId":"b","assetId":"db-20","digestRef":"3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"},
+    {"sourceId":"f","assetId":"db-48","digestRef":"252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111"},
+    {"sourceId":"j","assetId":"db-76","digestRef":"189f40034be7a199f1fa9891668ee3ab6049f82d38c68be70f596eab2e1857b7"},
+    {"sourceId":"e","assetId":"db-41","digestRef":"3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea"}
+  ],
+  "imports": [
+    {"sourceId":"j","assetId":"db-76","digestRef":"189f40034be7a199f1fa9891668ee3ab6049f82d38c68be70f596eab2e1857b7","durationUs":2000000},
+    {"sourceId":"i","assetId":"db-69","digestRef":"de7d1b721a1e0632b7cf04edf5032c8ecffa9f9a08492152b926f1a5a7e765d7","durationUs":2000000},
+    {"sourceId":"h","assetId":"db-62","digestRef":"aaa9402664f1a41f40ebbc52c9993eb66aeb366602958fdfaa283b71e64db123","durationUs":2000000},
+    {"sourceId":"g","assetId":"db-55","digestRef":"cd0aa9856147b6c5b4ff2b7dfee5da20aa38253099ef1b4a64aced233c9afe29","durationUs":2000000},
+    {"sourceId":"f","assetId":"db-48","digestRef":"252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111","durationUs":2000000},
+    {"sourceId":"e","assetId":"db-41","digestRef":"3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea","durationUs":2000000},
+    {"sourceId":"d","assetId":"db-34","digestRef":"18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4","durationUs":2000000},
+    {"sourceId":"c","assetId":"db-27","digestRef":"2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6","durationUs":2000000},
+    {"sourceId":"b","assetId":"db-20","digestRef":"3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d","durationUs":2000000},
+    {"sourceId":"a","assetId":"db-13","digestRef":"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb","durationUs":2000000}
+  ],
+  "resolvedClips": [
+    {"id":"a","assetId":"db-13","inUs":0,"outUs":2000000,"startUs":0},
+    {"id":"j","assetId":"db-76","inUs":0,"outUs":2000000,"startUs":2000000},
+    {"id":"g","assetId":"db-55","inUs":0,"outUs":2000000,"startUs":4000000},
+    {"id":"d","assetId":"db-34","inUs":0,"outUs":2000000,"startUs":6000000},
+    {"id":"h","assetId":"db-62","inUs":0,"outUs":2000000,"startUs":8000000},
+    {"id":"i","assetId":"db-69","inUs":0,"outUs":2000000,"startUs":10000000}
+  ],
+  "edit": {"baseRevision":"r1","groupId":"e01-cut","commands":[{"op":"rippleDelete","clipId":"a","fromSourceUs":0,"toSourceUs":1000000}]},
+  "receipt": {
+    "projectId": "synthetic-E01",
+    "revision": "r2",
+    "parentId": "r1",
+    "groupId": "e01-cut",
+    "clipMap": {"a":["a"],"j":["j"],"g":["g"],"d":["d"],"h":["h"],"i":["i"]},
+    "orphanIds": [],
+    "invalidated": {"oldUs":[[0,12000000]],"newUs":[[0,11000000]]},
+    "preview": {"revision":"r2","state":"pending"}
+  },
+  "editedProject": {
+    "schemaVersion": 1,
+    "projectId": "synthetic-E01",
+    "revision": "r2",
+    "timeUnit": "us",
+    "clips": [
+      {"id":"a","assetId":"a","inUs":1000000,"outUs":2000000,"startUs":0},
+      {"id":"j","assetId":"j","inUs":0,"outUs":2000000,"startUs":1000000},
+      {"id":"g","assetId":"g","inUs":0,"outUs":2000000,"startUs":3000000},
+      {"id":"d","assetId":"d","inUs":0,"outUs":2000000,"startUs":5000000},
+      {"id":"h","assetId":"h","inUs":0,"outUs":2000000,"startUs":7000000},
+      {"id":"i","assetId":"i","inUs":0,"outUs":2000000,"startUs":9000000}
+    ],
+    "overlays": []
+  },
+  "saved": [
+    {"assetId":"db-13","permissionVersion":2,"verificationEpoch":3},
+    {"assetId":"db-76","permissionVersion":3,"verificationEpoch":4},
+    {"assetId":"db-55","permissionVersion":4,"verificationEpoch":5},
+    {"assetId":"db-34","permissionVersion":5,"verificationEpoch":6},
+    {"assetId":"db-62","permissionVersion":6,"verificationEpoch":7},
+    {"assetId":"db-69","permissionVersion":7,"verificationEpoch":8}
+  ],
+  "current": [
+    {"assetId":"db-69","permissionVersion":7,"verificationEpoch":8,"canRead":true,"canRender":true,"verification":{"assetId":"db-69","stage":"verify","state":"succeeded","usable":true}},
+    {"assetId":"db-62","permissionVersion":6,"verificationEpoch":7,"canRead":true,"canRender":true,"verification":{"assetId":"db-62","stage":"verify","state":"succeeded","usable":true}},
+    {"assetId":"db-34","permissionVersion":5,"verificationEpoch":6,"canRead":true,"canRender":true,"verification":{"assetId":"db-34","stage":"verify","state":"succeeded","usable":true}},
+    {"assetId":"db-55","permissionVersion":4,"verificationEpoch":5,"canRead":true,"canRender":true,"verification":{"assetId":"db-55","stage":"verify","state":"succeeded","usable":true}},
+    {"assetId":"db-76","permissionVersion":3,"verificationEpoch":4,"canRead":true,"canRender":true,"verification":{"assetId":"db-76","stage":"verify","state":"succeeded","usable":true}},
+    {"assetId":"db-13","permissionVersion":2,"verificationEpoch":3,"canRead":true,"canRender":true,"verification":{"assetId":"db-13","stage":"verify","state":"succeeded","usable":true}}
+  ],
+  "render": {
+    "protocol": 1,
+    "jobId": "job2",
+    "epoch": 3,
+    "attempt": 2,
+    "revision": "r2",
+    "planId": "plan2",
+    "profileRef": "synthetic-180p25",
+    "limits": {"timeoutSec":30,"outputBytes":10000000},
+    "stage": "render",
+    "inputs": [
+      {"assetId":"db-13","ref":"in0.mov","digestRef":"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb","inUs":1000000,"outUs":2000000},
+      {"assetId":"db-76","ref":"in1.mov","digestRef":"189f40034be7a199f1fa9891668ee3ab6049f82d38c68be70f596eab2e1857b7","inUs":0,"outUs":2000000},
+      {"assetId":"db-55","ref":"in2.mov","digestRef":"cd0aa9856147b6c5b4ff2b7dfee5da20aa38253099ef1b4a64aced233c9afe29","inUs":0,"outUs":2000000},
+      {"assetId":"db-34","ref":"in3.mov","digestRef":"18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4","inUs":0,"outUs":2000000},
+      {"assetId":"db-62","ref":"in4.mov","digestRef":"aaa9402664f1a41f40ebbc52c9993eb66aeb366602958fdfaa283b71e64db123","inUs":0,"outUs":2000000},
+      {"assetId":"db-69","ref":"in5.mov","digestRef":"de7d1b721a1e0632b7cf04edf5032c8ecffa9f9a08492152b926f1a5a7e765d7","inUs":0,"outUs":2000000}
+    ]
+  },
+  "renderResult": {
+    "type": "result",
+    "jobId": "job2",
+    "epoch": 3,
+    "stage": "render",
+    "assetIds": ["db-13","db-76","db-55","db-34","db-62","db-69"],
+    "engineVersion": "synthetic-2",
+    "warnings": [],
+    "durationUs": 11000000,
+    "digestRef": "69d0044d65bc72753132efe821effd54c8072b5f75703772caa15a13d400dc5a",
+    "outputRef": "video.mp4"
+  },
+  "verify": {
+    "protocol": 1,
+    "jobId": "job2",
+    "epoch": 3,
+    "attempt": 2,
+    "revision": "r2",
+    "planId": "plan2",
+    "profileRef": "synthetic-180p25",
+    "limits": {"timeoutSec":30,"outputBytes":10000000},
+    "stage": "verify",
+    "durationUs": 11000000,
+    "inputs": [{"assetId":"rendered","ref":"video.mp4","digestRef":"69d0044d65bc72753132efe821effd54c8072b5f75703772caa15a13d400dc5a"}]
+  },
+  "verifyResult": {
+    "type": "result",
+    "jobId": "job2",
+    "epoch": 3,
+    "stage": "verify",
+    "assetIds": ["rendered"],
+    "engineVersion": "synthetic-2",
+    "warnings": [],
+    "durationUs": 11000000,
+    "digestRef": "69d0044d65bc72753132efe821effd54c8072b5f75703772caa15a13d400dc5a",
+    "frames": 275,
+    "samples": 528000
+  },
+  "view": {"revision":"r2","jobId":"job2","seq":2},
+  "events": [
+    {"revision":"r1","jobId":"job1","seq":20},
+    {"revision":"r2","jobId":"job1","seq":19},
+    {"revision":"r2","jobId":"job2","seq":3},
+    {"revision":"r2","jobId":"job2","seq":2},
+    {"revision":"r1","jobId":"job1","seq":21}
+  ],
+  "accepted": [2],
+  "artifacts": [
+    {"requested":"r1","actual":"r1","display":false},
+    {"requested":"r2","actual":"r1","display":false},
+    {"requested":"r2","actual":"r2","display":true}
+  ]
+}

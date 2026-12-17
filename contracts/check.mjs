@@ -1,6 +1,7 @@
 import {readFileSync} from "node:fs";
 import {isDeepStrictEqual as equal} from "node:util";
 import assert from "node:assert/strict";
+import {checkE01} from "./e01_checks.mjs";
 
 function check(ok, reason) {
   if (!ok) throw new Error(reason);
@@ -119,12 +120,16 @@ function validate(data) {
 }
 
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
-const base = read("m1.json"), cases = read("reject.json");
-validate(base);
-for (const [path, value, reason] of cases) {
-  const data = structuredClone(base), keys = path.split(".");
-  const last = keys.pop();
-  keys.reduce((obj, key) => obj[key], data)[last] = value;
-  assert.throws(() => validate(data), {message: reason}, path);
+function run(base, rejects, checker) {
+  const cases = read(rejects);
+  checker(base);
+  for (const [path, value, reason] of cases) {
+    const data = structuredClone(base), keys = path.split(".");
+    const last = keys.pop();
+    keys.reduce((obj, key) => obj[key], data)[last] = value;
+    assert.throws(() => checker(data), {message: reason}, path);
+  }
+  console.log("Node:", rejects, "positive accepted,", cases.length, "rejected as expected");
 }
-console.log("Node: M1 accepted,", cases.length, "rejected as expected");
+run(read("m1.json"), "reject.json", validate);
+run(read("e01.json"), "e01-reject.json", checkE01);
