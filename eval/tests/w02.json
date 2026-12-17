@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "sourceId": "11111111",
+      "episodeGroup": "aaaaaaaa",
+      "familyId": "cccccccc",
+      "parentId": null,
+      "split": "dev",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "generation": 1,
+      "durationUs": 2000000,
+      "intervals": [
+        {
+          "inUs": 0,
+          "outUs": 1500000,
+          "decision": "keep",
+          "role": "supplement",
+          "annotationId": "44444444"
+        }
+      ]
+    },
+    {
+      "sourceId": "22222222",
+      "episodeGroup": "aaaaaaaa",
+      "familyId": "cccccccc",
+      "parentId": "11111111",
+      "split": "dev",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "generation": 1,
+      "durationUs": 2000000,
+      "intervals": [
+        {
+          "inUs": 0,
+          "outUs": 1500000,
+          "decision": "keep",
+          "role": "supplement",
+          "annotationId": "55555555"
+        }
+      ]
+    },
+    {
+      "sourceId": "33333333",
+      "episodeGroup": "bbbbbbbb",
+      "familyId": "dddddddd",
+      "parentId": null,
+      "split": "regression",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "generation": 1,
+      "durationUs": 2000000,
+      "intervals": [
+        {
+          "inUs": 0,
+          "outUs": 1500000,
+          "decision": "review",
+          "role": "conflict",
+          "annotationId": "66666666"
+        }
+      ]
+    }
+  ],
+  "grants": [
+    {
+      "sourceId": "11111111",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "generation": 1,
+      "status": "active",
+      "localEvaluation": true,
+      "expiresOn": "2099-01-01"
+    },
+    {
+      "sourceId": "22222222",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "generation": 1,
+      "status": "active",
+      "localEvaluation": true,
+      "expiresOn": "2099-01-01"
+    },
+    {
+      "sourceId": "33333333",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "generation": 1,
+      "status": "active",
+      "localEvaluation": true,
+      "expiresOn": "2099-01-01"
+    }
+  ]
+}
