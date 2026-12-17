@@ -33,6 +33,23 @@ python -B -m unittest discover -s $exp -p test_semantics.py -v
 
 独立评测只用第一个命令，将 --inputs 换成评测进程准备的纯输入 JSONL；--base 可选 polarity（默认）、B1、guarded。标准输出 UTF-8 JSONL，每行只有 id、order、drop、review。第二个命令额外输出顺序证据、恢复项、未判定对和 review 原话引用；引用由 review.source_ref 生成，可用 review.resolve_ref 查回。Python 调用 `semantics.decide(segments, brief, base="polarity")` 返回三字段计划。证据不足时保留基线或局部待核；探针复用 replay 的 keepAll/select/defer 验证局部组不会自动选边。
 
+## FP02/03 · 重录与排序的局部人工复核
+
+[manual.py](manual.py) 接续 44b3e2d，保持 B1、guarded、polarity、sequence、semantics、review、replay 冻结不变。在冻结语义计划上为重录双选、重录待核和排序不确定对生成可回查原话的局部复核项，支持保留两句、选一遍、调整先后、暂不处理、过期拒绝及组外顺序不变。只读公开输入或自造合成数据，不接服务或模型，不读评测标签、私有或封存数据。[实验说明](../../docs/ai-director/manual.md) 列出全部复核规则、动作与自造对照指标。
+
+```powershell
+$exp = 'experiments/ai-director'
+python -B "$exp/manual.py" --inputs eval/inputs.jsonl
+python -B "$exp/manual.py" --inputs eval/inputs.jsonl --cases
+python -B "$exp/manual.py" --inputs eval/inputs.jsonl --case E03 --demo
+# 将 --demo 中的 answer 组成 JSON 数组后经 stdin 传入
+python -B "$exp/manual.py" --inputs eval/inputs.jsonl --case E03 --stdin
+python -B "$exp/manual_probe.py"
+python -B -m unittest discover -s $exp -p test_manual.py -v
+```
+
+默认输出 UTF-8 JSONL，每行只有 id、order、drop、review，与 44b3e2d `semantics.decide` 在三种基线上逐字段一致。`--cases` 单独输出每行复核项、原话引用与文本；`--demo` 输出状态和各复核项的可选回答；`--stdin` 接收回答数组，仍有 pending 退出 3，全部确认退出 0，过期、篡改或冲突回答整批拒绝退出 2 且 stdout 为空。函数入口为 `manual.build_state`、`manual.alternatives`、`manual.apply` 和 `manual.run`；复用 `review.source_ref` / `review.resolve_ref` 回查原话，待核组沿用并调用 `replay.validate_answer` 的 keepAll/select/defer 与锚点规则。
+
 ## FP02 · 固定选段后的顺序恢复
 
 [sequence.py](sequence.py) 只对指定基线已经入选的片段排序。[实验报告](../../docs/ai-director/sequence.md) 说明关系证据、不可检和多解的统计口径。
