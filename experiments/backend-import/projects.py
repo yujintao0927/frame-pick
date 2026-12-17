@@ -112,50 +112,113 @@ def version(revision: str):
         return row[0] if row else reject(404, "NOT_FOUND")
 
 
-@app.post(P + "/edits")
-def edit(request: Request, body: dict):
-    key = request.headers.get("Idempotency-Key")
-    if not key or not isinstance(body.get("groupId"), str) or not body["groupId"]:
-        return reject(422, "KEY_REQUIRED")
+# Immutable input from the simulated mock-h transcript. The r2 project itself
+# has no caption field. Do not use a client's display text as the undo source.
+MOCK_H = (
+    ("check", 137000, 700000, "第三步，复查"),
+    ("format", 700000, 930000, " PDF "),
+    ("file", 930000, 1200000, "文牛"),
+    ("open", 1200000, 1917000, "是否能打开。"),
+)
+
+
+def valid_edit(body):
     # Python equality alone accepts False == 0 == 0.0, including on replay.
     commands = body.get("commands")
     if (body.keys() != {"baseRevision", "groupId", "commands"}
             or not isinstance(body["baseRevision"], str)
             or not isinstance(commands, list) or len(commands) != 1
-            or not isinstance(commands[0], dict)
-            or commands[0].keys() != {"op", "clipId", "fromSourceUs", "toSourceUs"}
-            or any(type(commands[0][k]) is not int for k in ("fromSourceUs", "toSourceUs"))):
+            or not isinstance(commands[0], dict)):
+        return False
+    cmd = commands[0]
+    if cmd.get("op") == "correctCaption":
+        return (cmd.keys() == {"op","captionId","clipId","transcriptRef","wordIds","displayText"}
+                and isinstance(cmd["wordIds"], list)
+                and all(isinstance(w, str) for w in cmd["wordIds"])
+                and all(isinstance(cmd[k], str) for k in cmd.keys() - {"wordIds"}))
+    return (cmd.keys() == {"op","clipId","fromSourceUs","toSourceUs"}
+            and all(type(cmd[k]) is int for k in ("fromSourceUs","toSourceUs")))
+
+
+def caption_edit(db, body, project, refs):
+    base = body["baseRevision"]
+    if base not in ("r2","r3"):
+        return reject(422, "UNSUPPORTED_EDIT")
+    parent = db.execute(
+        "SELECT snapshot,refs FROM revisions WHERE id='r2' FOR SHARE").fetchone()
+    if not parent:
+        raise Refused("BASE_CHANGED")
+    original, original_refs = parent
+    matches = [c for c in original["clips"] if c["id"] == "h"]
+    if (len(matches) != 1 or matches[0]["assetId"] != "h" or "h" not in refs
+            or refs != original_refs or original["revision"] != "r2" or "caption" in original):
+        raise Refused("BASE_CHANGED")
+    clip = matches[0]
+    if not clip["inUs"] <= MOCK_H[0][1] < MOCK_H[-1][2] <= clip["outUs"]:
+        raise Refused("STALE_CAPTION")
+    raw = dict(id="pdf", clipId=clip["id"], transcriptRef="mock-h",
+               wordIds=[word[0] for word in MOCK_H], styleRef="mock-footer-v1",
+               displayText="".join(word[3] for word in MOCK_H))
+    corrected = dict(raw, displayText=raw["displayText"].replace("文牛", "文件"))
+    if base == "r3":
+        if project != dict(original, revision="r3", caption=corrected):
+            raise Refused("BASE_CHANGED")
+        revision, group, target = "r4", "undo-mock-pdf", raw
+    else:
+        revision, group, target = "r3", "mock-pdf", corrected
+    expected = dict(op="correctCaption", captionId=target["id"], clipId=target["clipId"],
+                    transcriptRef=target["transcriptRef"], wordIds=target["wordIds"],
+                    displayText=target["displayText"])
+    if body["groupId"] != group or body["commands"] != [expected]:
+        return reject(422, "UNSUPPORTED_EDIT")
+    offset = clip["startUs"] - clip["inUs"]
+    span = [[offset + MOCK_H[0][1], offset + MOCK_H[-1][2]]]
+    return dict(original, revision=revision, caption=target), dict(oldUs=span, newUs=span)
+
+
+@app.post(P + "/edits")
+def edit(request: Request, body: dict):
+    key = request.headers.get("Idempotency-Key")
+    if not key or not isinstance(body.get("groupId"), str) or not body["groupId"]:
+        return reject(422, "KEY_REQUIRED")
+    if not valid_edit(body):
         return reject(422, "UNSUPPORTED_EDIT")
     with connect() as db:
-        row = db.execute("SELECT snapshot,refs FROM revisions WHERE id='r1' FOR UPDATE").fetchone()
-        if not row:
+        # One project. Serialize all appends on its root, then read the latest committed head.
+        if not db.execute("SELECT id FROM revisions WHERE id='r1' FOR UPDATE").fetchone():
             return reject(404, "PROJECT_NOT_GENERATED")
-        old = db.execute("SELECT request_key,edit,receipt FROM revisions WHERE id='r2'").fetchone()
+        old = db.execute("SELECT edit,receipt FROM revisions WHERE request_key=%s", (key,)).fetchone()
         if old:
-            if key == old[0]:
-                if body != old[1]:
-                    return reject(409, "KEY_CONFLICT")
-                return old[2]
-            return reject(409, "REVISION_CONFLICT", currentRevision="r2")
-        if body.get("baseRevision") != "r1":
-            return reject(409, "REVISION_CONFLICT", currentRevision="r1")
-        project, refs = row
-        check_refs(db, refs)
-        clips = project["clips"]
-        if body.get("commands") != [dict(op="rippleDelete", clipId="a",
-                                         fromSourceUs=0, toSourceUs=1000000)] or clips[0]["id"] != "a":
+            if body != old[0]:
+                return reject(409, "KEY_CONFLICT")
+            return old[1]
+        base, project, refs = db.execute(
+            "SELECT id,snapshot,refs FROM revisions ORDER BY id DESC LIMIT 1 FOR SHARE").fetchone()
+        if body["baseRevision"] != base:
+            return reject(409, "REVISION_CONFLICT", currentRevision=base)
+        if body["commands"][0]["op"] == "correctCaption":
+            change = caption_edit(db, body, project, refs)
+            if isinstance(change, Response):
+                return change
+            project, invalidated = change
+        elif (base == "r1" and body["commands"] == [dict(op="rippleDelete", clipId="a",
+              fromSourceUs=0, toSourceUs=1000000)] and project["clips"][0]["id"] == "a"):
+            clips = project["clips"]
+            project["revision"] = "r2"
+            clips[0]["inUs"] = 1000000
+            for c in clips[1:]:
+                c["startUs"] -= 1000000
+            end = clips[-1]["startUs"] + clips[-1]["outUs"]
+            invalidated = dict(oldUs=[[0,end+1000000]], newUs=[[0,end]])
+        else:
             return reject(422, "UNSUPPORTED_EDIT")
-        project["revision"] = "r2"
-        clips[0]["inUs"] = 1000000
-        for c in clips[1:]:
-            c["startUs"] -= 1000000
-        end = clips[-1]["startUs"] + clips[-1]["outUs"]
-        receipt = dict(projectId=PROJECT, revision="r2", parentId="r1", groupId=body["groupId"],
-                       clipMap={c["id"]:[c["id"]] for c in clips}, orphanIds=[],
-                       invalidated=dict(oldUs=[[0,end+1000000]], newUs=[[0,end]]),
-                       preview=dict(revision="r2", state="pending"))
-        db.execute("INSERT INTO revisions VALUES ('r2',%s,%s,%s,%s,%s)",
-                   (Jsonb(project), Jsonb(refs), key, Jsonb(body), Jsonb(receipt)))
+        check_refs(db, refs)
+        revision = project["revision"]
+        receipt = dict(projectId=PROJECT, revision=revision, parentId=base, groupId=body["groupId"],
+                       clipMap={c["id"]:[c["id"]] for c in project["clips"]}, orphanIds=[],
+                       invalidated=invalidated, preview=dict(revision=revision, state="pending"))
+        db.execute("INSERT INTO revisions VALUES (%s,%s,%s,%s,%s,%s)",
+                   (revision, Jsonb(project), Jsonb(refs), key, Jsonb(body), Jsonb(receipt)))
         return receipt
 
 

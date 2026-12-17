@@ -4,10 +4,61 @@ import hashlib
 from http.client import HTTPConnection
 import json
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import time
 
 
-def exercise(runtime, port, evidence, contract):
+def pcm_digest(video):
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "r2.mp4"
+        path.write_bytes(video)
+        pcm = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror",
+                                       "-protocol_whitelist", "file", "-i", str(path),
+                                       "-map", "0:a:0", "-f", "f32le", "-"], timeout=20)
+    assert len(pcm) == 528000 * 4
+    return hashlib.sha256(pcm).hexdigest()
+
+
+def check_captions(call, evidence, e01, history_path, artifact_url, baseline):
+    history = json.loads(history_path.read_text(encoding="utf8"))
+    inputs = json.loads(history_path.with_name("captions.json").read_text(encoding="utf8"))
+    assert history["save"] == inputs["correction"]
+    audio = {"r2": pcm_digest(baseline)}
+    assert audio["r2"] == inputs["pcmSHA256"]["r2-regular"]
+    trace, exports = [], []
+    for step in history["edits"]:
+        body = history[step["body"]]
+        response = call("/edits", body, step["key"], step["status"])
+        if "receipt" in step:
+            assert response == history[step["receipt"]]
+        else:
+            assert response["code"] == step["code"]
+            assert response.get("currentRevision") == step.get("currentRevision")
+        head = call("")
+        assert head == history[step["head"]]
+        trace.append(dict(key=step["key"], body=body, status=step["status"],
+                          response=response, head=head["revision"]))
+        if head["revision"] not in audio:
+            # Read the original fixed artifact, never advertise it as a captioned export.
+            current = call(artifact_url)
+            assert current == baseline
+            audio[head["revision"]] = pcm_digest(current)
+            assert audio[head["revision"]] == audio["r2"]
+            request = dict(kind="export", baseRevision=head["revision"])
+            error = call("/jobs", request, "reject-"+head["revision"], 422)
+            assert "artifactId" not in error and "jobId" not in error
+            exports.append(dict(body=request, status=422, code=error["code"]))
+    assert exports == history["exports"]
+    snapshots = {rev:call("/revisions/"+rev) for rev in history["history"]}
+    assert snapshots == dict(r1=e01["project"], r2=e01["editedProject"], r3=history["r3"], r4=history["r4"])
+    report = dict(edits=trace, snapshots=snapshots, exports=exports, r2PcmByHead=audio)
+    (evidence / "caption-history.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
+                                                   encoding="utf8")
+    print("Caption history:", list(snapshots), "unchanged r2 PCM:", audio["r2"], flush=True)
+
+
+def exercise(runtime, port, evidence, contract, caption_history=None):
     token = (runtime / "token").read_text(encoding="ascii")
     folder = runtime / "sources"
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
@@ -103,6 +154,8 @@ def exercise(runtime, port, evidence, contract):
         assert record["verifyResult"]["samples"] == (576000 if rev=="r1" else 528000)
         (evidence / (rev+"-receipt.json")).write_text(json.dumps(record), encoding="utf8")
         print(rev, job, flush=True)
+        if rev == "r2" and caption_history:
+            check_captions(call, evidence, expected, caption_history, url, data)
 
 
 if __name__ == "__main__":
@@ -111,5 +164,6 @@ if __name__ == "__main__":
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--port", type=int, default=18761)
     parser.add_argument("--contract", type=Path, required=True)
+    parser.add_argument("--caption-history", type=Path)
     args = parser.parse_args()
-    exercise(args.runtime, args.port, args.evidence, args.contract)
+    exercise(args.runtime, args.port, args.evidence, args.contract, args.caption_history)
