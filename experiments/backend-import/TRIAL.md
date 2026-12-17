@@ -48,11 +48,11 @@ if ($LASTEXITCODE) { throw "Trial inputs failed" }
 - `base`、`profile`、`words`、`references`、`visible`：与 architecture 绑定结构一致。`base` 保持固定样例描述符 `clean-r2` 以维持 `planId`；真实底片 ID 单独由 `sourceArtifactId` 保留，底片文件是 `base.mp4`。`references` 的 `pdf` 使用目标版本快照的 `caption`（`r2` 使用原模拟引用）。`visible` 每项含 `id`、`projectUs`、`frames`、`lines`，其中 `lines` 按 `displayText` 分行。
 - `baseVideo`：固定为 `"base.mp4"`。
 
-三份请求各自独立渲染；`r2` 与 `r4` 显示文本虽相同、成片字节也相同，但 `revision`、`project`、`jobId`、`planId`、`sourceArtifactId` 绑定不同，不能互换回执或下载。
+同包三版共享一个 `sourceArtifactId`。不同登记包即使底片字节相同，来源 ID 也不同。同包 `r2` 与 `r4` 成片字节相同，但 `revision`、`project`、`jobId`、`planId` 不同，不能互换回执或下载。
 
 ## 三、回执与校验
 
-媒体组对每份请求渲染并验收后，回执 JSON 应包含以下顶层字段（可选附加 `download`）：
+兼容架构 `211ff12` 的两种单版回执。紧凑格式包含以下 11 个请求字段和必填的 `result`，可附加 `download`。
 
 ```json
 {
@@ -84,13 +84,36 @@ if ($LASTEXITCODE) { throw "Trial inputs failed" }
 
 `download` 若提供，必须是 `{"artifactId": 同 result.artifactId, "X-Revision": 目标版本, "ETag": "\"<sha256>\"", "sha256": "<sha256>"}`。
 
-后端可用同一脚本离线校验（不连接数据库、不发网络请求）：
+完整格式为媒体 `3447d29` 的 `report.json` 中一条 26 字段的 `runs` 行，另可分别附加 `result`、`download`。两种格式均拒绝多余字段。`receipt` 提取前检查报告顶层字段、生成与排列顺序、三行字段集合及来源。提取本身不代表视频通过验收。
+
+从 backend 根目录复跑本机两套合成包。沿用上文的 `$py`。测试在临时目录提取完整行，每包每版分别用紧凑回执和完整行调用 `verify --video … --registration …`，不修改原包。
 
 ```powershell
-& $py -B experiments/backend-import/trial.py verify "$out/r4.json" "$out/r4-receipt.json" --video "$out/r4.mp4"
+$root = "$env:TEMP/fp-check-211ff12"
+$env:FP_TRIAL_CONTRACTS = "$root/contracts"
+$env:FP_TRIAL_PACKAGES = $root
+& $py -B -m pytest -q experiments/backend-import/test_trial_packages.py
+if ($LASTEXITCODE) { throw 'package replay' }
+
+$p = "$root/b"
+$video = (Get-ChildItem "$p/output/trial-r4-*-export.mp4").FullName
+$row = Join-Path $env:TEMP ("fp-row-" + [guid]::NewGuid() + ".json")
+& $py -B experiments/backend-import/trial.py receipt "$p/output/report.json" r4 $row
+if ($LASTEXITCODE) { throw 'extract' }
+foreach ($receipt in "$p/output/r4-receipt.json", $row) {
+  & $py -B experiments/backend-import/trial.py verify "$p/input/r4.json" $receipt --video $video --registration "$p/ordinary"
+  if ($LASTEXITCODE) { throw 'verify' }
+}
 ```
 
-`verify` 核对请求与回执的版本、任务、计划、底片来源 `sourceArtifactId`、显示文本/分行/帧区间/音频摘要、固定样例预期的逐版摘要及可选下载头；任一不符（包括把 `r2` 回执交给 `r4`，即使文件字节相同）均以非零退出或 `ValueError` 拒绝。不传 `--video` 时以回执 `result.sha256` 作为校验摘要；传入时实算文件 SHA-256 再比对。
+`verify` 核对快照、计划、任务、底片来源、字幕、帧区间、音频摘要、逐版成片摘要和可选下载头。完整行还校验绑定、文件名、指标和逐字记录。传 `--video` 时实算 SHA-256，检查媒体标准文件名中的任务身份，视频旁有 `report.json` 时比对完整行的 26 个字段。省略视频只校验回执声明的摘要。相同字节本身不能证明版本或包归属。
+
+`--registration` 额外读取请求旁的 `base.mp4`、普通导出的 `r2.json`、`r2-receipt.json` 和存在时的 `r2.mp4`，交叉检查来源、固定快照、任务、授权记录、渲染和验收证据。离线检查无法得知当前数据库是否已撤权。对像素指标的独立重算使用架构脚本，沿用上文媒体 Python、字体和 PATH。
+
+```powershell
+& $env:FP_MEDIA_PYTHON -B "$root/contracts/verify_caption_handoff_cross_test.py" "$root/media/experiments/media-engine" "$root/c" "$root/b" --receipt-dir "$root/b/output" --receipt-handoff "$root/b/input"
+if ($LASTEXITCODE) { throw 'architecture cross-check' }
+```
 
 ## 四、拒绝条件与边界
 

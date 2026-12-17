@@ -10,6 +10,7 @@ from copy import deepcopy
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -41,15 +42,31 @@ REQUEST_KEYS = {
     "pcmSHA256", "project", "base", "profile", "words", "references",
     "visible", "baseVideo",
 }
-RECEIPT_KEYS = {
-    "revision", "baseVideoRevision", "jobId", "planId", "profileRef",
-    "mediaCase", "displayText", "lines", "observedFrames", "pcmSHA256",
-    "sourceArtifactId", "result",
+MEDIA_REPORT_KEYS = {
+    "projectId", "simulated", "reviewOnly", "generated", "base",
+    "sourceArtifactId", "baseFile", "profile", "fontSHA256", "runs", "checks",
 }
+MEDIA_RECEIPT_KEYS = {
+    "revision", "jobId", "planId", "sourceArtifactId", "baseVideoRevision",
+    "profileRef", "mediaCase", "displayText", "lines", "expectedFrames",
+    "observedFrames", "pcmSHA256", "frames", "samples", "sha256", "file",
+    "minIoU", "changedPixels", "changedPixelsMatch", "oldChangedPixelsMatch",
+    "newChangedPixelsMatch", "glyphCount", "minGlyphCoverage", "weakest",
+    "glyphs", "binding",
+}
+COMPACT_FIELDS = (
+    "revision", "baseVideoRevision", "jobId", "planId", "profileRef", "mediaCase",
+    "displayText", "lines", "observedFrames", "pcmSHA256", "sourceArtifactId",
+)
+COMPACT_RECEIPT_KEYS = set(COMPACT_FIELDS) | {"result"}
 RESULT_KEYS = {
     "jobId", "revision", "baseRevision", "planId", "profileRef", "seq",
     "state", "stage", "artifactId", "sha256",
 }
+GLYPH_KEYS = {
+    "id", "line", "offset", "glyph", "frame", "matched", "expected", "minCoverage",
+}
+WEAKEST_KEYS = {"id", "line", "offset", "glyph", "frame", "matched", "expected"}
 
 
 def plan_id(binding):
@@ -281,48 +298,143 @@ def publish(db, inputs, source, folder):
     return requests
 
 
-def verify(request, receipt, checksum):
-    """Validate one rendered trial receipt against its request and file digest."""
-    inputs = contracts()
-    trial, captions = inputs["trial"], inputs["captions"]
-    if not isinstance(request, dict) or set(request) != REQUEST_KEYS:
-        raise ValueError("INVALID_REQUEST")
-    if (request["schemaVersion"] != 1 or request["projectId"] != PROJECT
-            or request["simulated"] is not True or request["reviewOnly"] is not True
-            or request["baseVideoRevision"] != "r2" or request["baseVideo"] != "base.mp4"):
-        raise ValueError("INVALID_REQUEST")
-    rev = request["revision"]
-    if rev not in ("r2", "r3", "r4") or request["project"] != _expected_snapshot(inputs, rev):
-        raise ValueError("INVALID_REQUEST")
-    if (request["project"]["revision"] != rev or request["base"] != trial["base"]
-            or request["profile"] != trial["profile"]
-            or request["profileRef"] != trial["profile"]["profileRef"]
-            or request["words"] != captions["words"]):
-        raise ValueError("INVALID_REQUEST")
-    if not isinstance(request["jobId"], str) or not IDENTIFIER.fullmatch(request["jobId"]):
-        raise ValueError("INVALID_REQUEST")
-    if not isinstance(request["sourceArtifactId"], str) or not request["sourceArtifactId"]:
-        raise ValueError("INVALID_REQUEST")
-    row = _contract_row(inputs, rev)
-    binding = _binding_for(row, request["project"], trial, captions)
-    if (binding["references"] != request["references"] or binding["visible"] != request["visible"]
-            or request["lines"] != row["lines"] or request["observedFrames"] != row["observedFrames"]
-            or request["displayText"] != row["displayText"]
-            or request["mediaCase"] != row["mediaCase"]
-            or request["pcmSHA256"] != row["pcmSHA256"]):
-        raise ValueError("REQUEST_CONTENT")
+def _full_row(keys):
+    return MEDIA_RECEIPT_KEYS <= keys <= MEDIA_RECEIPT_KEYS | {"result", "download"}
+
+
+def select_receipt(report, revision):
+    """Extract one single-version receipt row from a media report.json."""
+    if revision not in ("r2", "r3", "r4"):
+        raise ValueError("REVISION")
+    if not isinstance(report, dict) or set(report) != MEDIA_REPORT_KEYS:
+        raise ValueError("INVALID_REPORT")
+    if (report["projectId"] != PROJECT or report["simulated"] is not True
+            or report["reviewOnly"] is not True
+            or report["generated"] != ["r4", "r3", "r2"]):
+        raise ValueError("INVALID_REPORT")
+    runs = report["runs"]
+    if (not isinstance(runs, list) or len(runs) != 3
+            or [row.get("revision") if isinstance(row, dict) else None for row in runs]
+            != ["r2", "r3", "r4"]):
+        raise ValueError("INVALID_REPORT")
+    if not isinstance(report["sourceArtifactId"], str) or not report["sourceArtifactId"]:
+        raise ValueError("INVALID_REPORT")
+    for item in runs:
+        if (not _full_row(set(item))
+                or item.get("sourceArtifactId") != report["sourceArtifactId"]):
+            raise ValueError("INVALID_REPORT")
+    return deepcopy(runs[("r2", "r3", "r4").index(revision)])
+
+
+def _number(value):
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _same(actual, expected):
+    """Compare JSON values without treating true/1 or 1/1.0 as identical."""
+    try:
+        return (json.dumps(actual, sort_keys=True, ensure_ascii=False)
+                == json.dumps(expected, sort_keys=True, ensure_ascii=False))
+    except (TypeError, ValueError):
+        return False
+
+
+def _check_glyphs(receipt, request):
+    lines, frames = request["lines"], request["observedFrames"]
+    glyphs, count = receipt["glyphs"], receipt["glyphCount"]
+    expected_count = sum(1 for cue in lines.values() for line in cue
+                         for char in line if not char.isspace())
+    if (type(count) is not int or count <= 0 or count != expected_count
+            or not isinstance(glyphs, list) or len(glyphs) != count):
+        raise ValueError("GLYPHS")
+    entries, seen = [], set()
+    for entry in glyphs:
+        if not isinstance(entry, dict) or set(entry) != GLYPH_KEYS:
+            raise ValueError("GLYPHS")
+        cue, line_no, offset = entry["id"], entry["line"], entry["offset"]
+        glyph, frame = entry["glyph"], entry["frame"]
+        matched, expected, coverage = entry["matched"], entry["expected"], entry["minCoverage"]
+        if (not isinstance(cue, str) or cue not in lines
+                or type(line_no) is not int or not 0 <= line_no < len(lines[cue])
+                or type(offset) is not int or not 0 <= offset < len(lines[cue][line_no])
+                or not isinstance(glyph, str) or lines[cue][line_no][offset] != glyph
+                or glyph.isspace()
+                or type(frame) is not int or not isinstance(frames.get(cue), list)
+                or len(frames[cue]) != 2
+                or not all(type(value) is int for value in frames[cue])
+                or not frames[cue][0] <= frame < frames[cue][1]
+                or type(matched) is not int or type(expected) is not int
+                or expected <= 0 or not 0 <= matched <= expected
+                or not _number(coverage) or not 0 <= coverage <= 1
+                or abs(coverage - matched / expected) > 1e-9):
+            raise ValueError("GLYPHS")
+        key = (cue, line_no, offset)
+        if key in seen:
+            raise ValueError("GLYPHS")
+        seen.add(key)
+        entries.append(entry)
+    if (not entries or not _number(receipt["minGlyphCoverage"])
+            or not 0 <= receipt["minGlyphCoverage"] <= 1
+            or abs(receipt["minGlyphCoverage"]
+                   - min(entry["minCoverage"] for entry in entries)) > 1e-9):
+        raise ValueError("GLYPHS")
+    weakest = receipt["weakest"]
+    if (not isinstance(weakest, dict) or set(weakest) != WEAKEST_KEYS
+            or not isinstance(weakest["id"], str) or not isinstance(weakest["glyph"], str)
+            or any(type(weakest[key]) is not int
+                   for key in ("line", "offset", "frame", "matched", "expected"))):
+        raise ValueError("GLYPHS")
+    minimum = receipt["minGlyphCoverage"]
+    if not any(
+            all(weakest[key] == entry[key] and type(weakest[key]) is type(entry[key])
+                for key in WEAKEST_KEYS)
+            and abs(entry["minCoverage"] - minimum) <= 1e-9
+            for entry in entries):
+        raise ValueError("GLYPHS")
+
+
+def _verify_media_receipt(receipt, request, trial, row, checksum, rev):
+    """Validate one 26-key media 3447d29 acceptance row as a single-version receipt."""
+    base = trial["base"]
     binding = {key: request[key] for key in
                ("project", "base", "profile", "words", "references", "visible")}
-    if (plan_id(binding) != request["planId"] or request["planId"] != row["planId"]):
+    if not _same(receipt["binding"], binding):
+        raise ValueError("BINDING")
+    if plan_id(receipt["binding"]) != receipt["planId"]:
         raise ValueError("PLAN")
-    if not isinstance(checksum, str) or not HEX64.fullmatch(checksum):
+    if not _same(receipt["expectedFrames"], request["observedFrames"]):
+        raise ValueError("FRAMES")
+    if (type(receipt["frames"]) is not int or type(receipt["samples"]) is not int
+            or receipt["frames"] != base["frames"] or receipt["samples"] != base["samples"]):
+        raise ValueError("FRAMES")
+    name = receipt["file"]
+    if (not isinstance(name, str) or Path(name).name != name or name in (".", "..")
+            or "/" in name or "\\" in name or name != request["jobId"] + "-export.mp4"):
+        raise ValueError("FILE")
+    download_row = row.get("download")
+    if (not isinstance(receipt["sha256"], str) or not HEX64.fullmatch(receipt["sha256"])
+            or receipt["sha256"] != checksum or receipt["sha256"] != row["result"]["sha256"]
+            or receipt["sha256"] == base["sha256"]
+            or (download_row is not None and download_row.get("sha256") != checksum)):
         raise ValueError("DIGEST")
-    if not isinstance(receipt, dict) or not RECEIPT_KEYS <= set(receipt) \
-            or set(receipt) - RECEIPT_KEYS - {"download"}:
-        raise ValueError("INVALID_RECEIPT")
-    for key in RECEIPT_KEYS - {"result"}:
-        if receipt[key] != request[key]:
+    for key in ("minIoU", "minGlyphCoverage"):
+        if not _number(receipt[key]) or not 0 <= receipt[key] <= 1 or receipt[key] < 0.90:
             raise ValueError(key)
+    if type(receipt["changedPixels"]) is not int or receipt["changedPixels"] <= 0:
+        raise ValueError("METRICS")
+    for key in ("changedPixelsMatch", "oldChangedPixelsMatch", "newChangedPixelsMatch"):
+        if not _number(receipt[key]) or not 0 <= receipt[key] <= 1:
+            raise ValueError("METRICS")
+    old, new = receipt["oldChangedPixelsMatch"], receipt["newChangedPixelsMatch"]
+    own, other = (new, old) if rev == "r3" else (old, new)
+    if receipt["changedPixelsMatch"] != own or own < 0.90 or other >= 0.90:
+        raise ValueError("METRICS")
+    if type(receipt["glyphCount"]) is not int or receipt["glyphCount"] <= 0:
+        raise ValueError("GLYPHS")
+    _check_glyphs(receipt, request)
+
+
+def _verify_result(receipt, request, trial, row, checksum, rev):
     result = receipt["result"]
     if not isinstance(result, dict) or set(result) != RESULT_KEYS:
         raise ValueError("RESULT")
@@ -337,14 +449,78 @@ def verify(request, receipt, checksum):
             or result["sha256"] != checksum or result["sha256"] != row["result"]["sha256"]
             or result["sha256"] == trial["base"]["sha256"]):
         raise ValueError("DIGEST")
+
+
+def _verify_download(receipt, request, checksum, rev):
+    expected = {"artifactId": request["jobId"], "X-Revision": rev,
+                "ETag": '"' + checksum + '"', "sha256": checksum}
+    if not _same(receipt["download"], expected):
+        raise ValueError("DOWNLOAD")
+
+
+def verify(request, receipt, checksum):
+    """Validate one rendered trial single-version receipt against its request and digest."""
+    inputs = contracts()
+    trial, captions = inputs["trial"], inputs["captions"]
+    if not isinstance(request, dict) or set(request) != REQUEST_KEYS:
+        raise ValueError("INVALID_REQUEST")
+    if (type(request["schemaVersion"]) is not int or request["schemaVersion"] != 1
+            or request["projectId"] != PROJECT
+            or request["simulated"] is not True or request["reviewOnly"] is not True
+            or request["baseVideoRevision"] != "r2" or request["baseVideo"] != "base.mp4"):
+        raise ValueError("INVALID_REQUEST")
+    rev = request["revision"]
+    if (rev not in ("r2", "r3", "r4")
+            or not isinstance(request["project"], dict)
+            or not _same(request["project"], _expected_snapshot(inputs, rev))):
+        raise ValueError("INVALID_REQUEST")
+    if (request["project"]["revision"] != rev
+            or not _same(request["base"], trial["base"])
+            or not _same(request["profile"], trial["profile"])
+            or request["profileRef"] != trial["profile"]["profileRef"]
+            or not _same(request["words"], captions["words"])):
+        raise ValueError("INVALID_REQUEST")
+    if not isinstance(request["jobId"], str) or not IDENTIFIER.fullmatch(request["jobId"]):
+        raise ValueError("INVALID_REQUEST")
+    if (not isinstance(request["sourceArtifactId"], str)
+            or not IDENTIFIER.fullmatch(request["sourceArtifactId"])
+            or request["sourceArtifactId"] == trial["base"]["artifactId"]
+            or request["jobId"] != f"trial-{rev}-{request['sourceArtifactId']}"):
+        raise ValueError("INVALID_REQUEST")
+    row = _contract_row(inputs, rev)
+    binding = _binding_for(row, request["project"], trial, captions)
+    if (not _same(binding["references"], request["references"])
+            or not _same(binding["visible"], request["visible"])
+            or not _same(request["lines"], row["lines"])
+            or not _same(request["observedFrames"], row["observedFrames"])
+            or request["displayText"] != row["displayText"]
+            or request["mediaCase"] != row["mediaCase"]
+            or request["pcmSHA256"] != row["pcmSHA256"]):
+        raise ValueError("REQUEST_CONTENT")
+    binding = {key: request[key] for key in
+               ("project", "base", "profile", "words", "references", "visible")}
+    if (not _same(plan_id(binding), request["planId"])
+            or request["planId"] != row["planId"]):
+        raise ValueError("PLAN")
+    if not isinstance(receipt, dict):
+        raise ValueError("INVALID_RECEIPT")
+    keys = set(receipt)
+    full = _full_row(keys)
+    if not full and not (COMPACT_RECEIPT_KEYS <= keys <= COMPACT_RECEIPT_KEYS | {"download"}):
+        raise ValueError("INVALID_RECEIPT")
+    if not isinstance(checksum, str) or not HEX64.fullmatch(checksum):
+        raise ValueError("DIGEST")
+    for key in COMPACT_FIELDS:
+        if not _same(receipt[key], request[key]):
+            raise ValueError(key)
+    if full:
+        _verify_media_receipt(receipt, request, trial, row, checksum, rev)
+    if "result" in receipt:
+        _verify_result(receipt, request, trial, row, checksum, rev)
     if "download" in receipt:
-        download = receipt["download"]
-        expected = {"artifactId": result["artifactId"], "X-Revision": rev,
-                    "ETag": '"' + checksum + '"', "sha256": checksum}
-        if download != expected:
-            raise ValueError("DOWNLOAD")
+        _verify_download(receipt, request, checksum, rev)
     return dict(revision=rev, jobId=request["jobId"], planId=request["planId"],
-                artifactId=result["artifactId"], sha256=checksum,
+                artifactId=request["jobId"], sha256=checksum,
                 sourceArtifactId=request["sourceArtifactId"])
 
 
@@ -570,6 +746,45 @@ def session_with_sources(out, sources=None):
                 os.environ["FP_E01_SOURCES"] = old
 
 
+def verify_registration(folder, request, base_path):
+    """Bind a verified request to its ordinary export, even for equal base bytes."""
+    entry = json.loads((folder / "r2.json").read_text(encoding="utf8"))
+    evidence = json.loads((folder / "r2-receipt.json").read_text(encoding="utf8"))
+    inputs = contracts()
+    snapshot = inputs["e01"]["editedProject"]
+    source = request["sourceArtifactId"]
+    checksum = inputs["trial"]["base"]["sha256"]
+    if (not isinstance(entry, dict) or set(entry) != {"job", "project"}
+            or not _same(entry["project"], snapshot) or not isinstance(entry["job"], dict)
+            or digest(base_path.read_bytes()) != checksum):
+        raise ValueError("BASE_REGISTRATION")
+    job = entry["job"]
+    seq = job.get("seq")
+    if (type(seq) is not int or not 0 < seq < 2**53
+            or not _same(job, dict(jobId=source, artifactId=source, revision="r2",
+                                   baseRevision="r2", state="succeeded", stage="verify",
+                                   seq=seq, sha256=checksum))):
+        raise ValueError("BASE_REGISTRATION")
+    shipped = folder / "r2.mp4"
+    if shipped.exists() and digest(shipped.read_bytes()) != checksum:
+        raise ValueError("BASE_REGISTRATION")
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("bindings"), list):
+        raise ValueError("BASE_RECEIPT")
+    refs = {ref["sourceId"]: ref for ref in evidence["bindings"]
+            if isinstance(ref, dict) and isinstance(ref.get("sourceId"), str) and "assetId" in ref}
+    if (set(refs) != {clip["assetId"] for clip in snapshot["clips"]}
+            or type(evidence.get("epoch")) is not int or evidence["epoch"] <= 0):
+        raise ValueError("BASE_RECEIPT")
+    audit = [dict(refs[key], canRead=True, canRender=True,
+                  verification=dict(assetId=refs[key]["assetId"], stage="verify",
+                                    state="succeeded", usable=True)) for key in sorted(refs)]
+    try:
+        _validate_evidence(evidence, source, evidence["epoch"], checksum, refs, snapshot,
+                           audit, inputs)
+    except Refused as exc:
+        raise ValueError("BASE_RECEIPT") from exc
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -577,18 +792,54 @@ def main(argv=None):
     generate.add_argument("output", type=Path, help="New directory for trial inputs")
     generate.add_argument("--sources", type=Path,
                           help="Existing synthetic E01 source directory (manifest.json + MOV)")
+    extract = sub.add_parser(
+        "receipt", help="Extract one single-version receipt row from media report.json")
+    extract.add_argument("report", type=Path, help="Media caption_trial.py report.json")
+    extract.add_argument("revision", choices=("r2", "r3", "r4"))
+    extract.add_argument("output", type=Path, help="File for the single-version receipt JSON")
     check = sub.add_parser("verify", help="Verify a trial receipt JSON against a request")
     check.add_argument("request", type=Path)
     check.add_argument("receipt", type=Path)
-    check.add_argument("--video", type=Path, help="Rendered MP4; defaults to receipt result sha")
+    check.add_argument("--video", type=Path,
+                       help="Rendered MP4; defaults to receipt sha256")
+    check.add_argument("--registration", type=Path, help="Ordinary r2 evidence directory")
     args = parser.parse_args(argv)
     if args.command == "inputs":
         result = _inputs_command(args.output, args.sources)
+    elif args.command == "receipt":
+        report = json.loads(args.report.read_text(encoding="utf8"))
+        receipt = select_receipt(report, args.revision)
+        args.output.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
+        result = dict(revision=args.revision, jobId=receipt["jobId"],
+                      planId=receipt["planId"], sha256=receipt["sha256"],
+                      output=str(args.output.resolve()))
     else:
         request = json.loads(args.request.read_text(encoding="utf8"))
         receipt = json.loads(args.receipt.read_text(encoding="utf8"))
-        checksum = digest(args.video.read_bytes()) if args.video else receipt["result"]["sha256"]
+        if args.video:
+            checksum = digest(args.video.read_bytes())
+        elif isinstance(receipt, dict):
+            checksum = receipt.get("sha256")
+            if not isinstance(checksum, str) and isinstance(receipt.get("result"), dict):
+                checksum = receipt["result"].get("sha256")
+        else:
+            checksum = None
         result = verify(request, receipt, checksum)
+        if args.video:
+            name = args.video.name
+            if (name.startswith("trial-") and name.endswith("-export.mp4")
+                    and name != result["jobId"] + "-export.mp4"):
+                raise ValueError("FILE")
+            report_path = args.video.with_name("report.json")
+            if _full_row(set(receipt)) and report_path.is_file():
+                report = json.loads(report_path.read_text(encoding="utf8"))
+                original = select_receipt(report, result["revision"])
+                if any(not _same(receipt[k], original[k]) for k in MEDIA_RECEIPT_KEYS):
+                    raise ValueError("RECEIPT_ROW")
+        if args.registration is not None:
+            verify_registration(args.registration, request, args.request.with_name("base.mp4"))
+            result["registration"] = "verified"
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
