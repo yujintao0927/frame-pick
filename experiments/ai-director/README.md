@@ -19,6 +19,52 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## E01 后端离线入口（第三轮）
+
+Python 3.10+ 标准库，从仓库根目录运行。每个子进程只处理一个 UTF-8 JSON 请求，stdin 写完后关闭。无需先生成 B1 文件。下列演示使用占位 ID 与摘要，不能作为真实素材核验凭证。
+
+```powershell
+$entry = 'experiments/ai-director/e01.py'
+python $entry --example | python $entry
+python -m unittest discover -s experiments/ai-director -p test_e01.py -v
+```
+
+后端用固定脚本绝对路径调用，传入项目内两份独立记录。请求只允许这两个数组，各十项，包含最终排除的素材。数组顺序不限。
+
+| 数组 | 每项字段 | 取值来源 |
+|---|---|---|
+| bindings | sourceId、assetId、digestRef | 合成清单的逻辑源、该源的上传回执实际 ID、导入前文件 SHA-256 |
+| imports | sourceId、assetId、digestRef、durationUs | 项目内独立重查的来源、入库 ID、原件 SHA-256 和实测整数微秒时长 |
+
+两个数组内各自要求逻辑源、实际 ID 和摘要唯一。此约束仅针对十段不同的 E01 合成源。实际 ID 沿用媒体 worker 的标识格式，摘要为 64 位小写十六进制。按 sourceId 交叉验证 ID 与摘要，禁止按文件名或下标配对。时长需与合成清单逐条相符。
+
+```python
+import json
+import subprocess
+import sys
+
+def decide(entry, bindings, imports):
+    request = json.dumps(dict(bindings=bindings, imports=imports)).encode("utf8")
+    proc = subprocess.run([sys.executable, "-B", entry], input=request,
+                          capture_output=True, timeout=5)
+    result = json.loads(proc.stdout)
+    if proc.returncode or set(result) != {"decision", "project", "resolvedClips"}:
+        raise ValueError(result.get("error", "invalidResponse"))
+    return result
+```
+
+成功退出 0，stdout 单行 JSON。decision 是固定 B1 的实际 E01 行，含 metadata。project 保留 synthetic-E01、r1 和逻辑 ID。resolvedClips 只替换每个 clip 的 assetId，顺序由 B1 决定，id 和时间不变。禁止将解析后的 r1 列表直接用于编辑后的 r2。后端对当前版本重新解析素材、复核授权、摘要及验证代次，按媒体协议另行发起渲染。此脚本不写工程、不读媒体字节或数据库。两份记录若来自同一错误映射，单凭字段相等无法发现，不能由浏览器自行构造两份记录。
+
+拒绝退出 2，stdout 仅含 error。调用者遇到超时、非零退出、无法解析或结构不符时停止，不使用旧结果。
+
+| 错误 | 原因 |
+|---|---|
+| invalidRequest / invalidImport | 请求格式或字段不合法、ID 或摘要格式错误、时长不符 |
+| sourceMismatch / duplicateBinding / bindingMismatch | 源数量或集合不符、重复、两份记录错绑 |
+| needsReview / invalidDecision / invalidFixture | 存在待审组、决定数量异常、基线或本地证据校验失败 |
+
+第三轮只读联测从 architecture 的 contracts/e01.json **仅抽取 bindings 和 imports** 送入子进程，退出后对照 decision、project、resolvedClips，三者逐字段一致。另用媒体组 e01/generate.py 在本工作区 runs 下生成十段合成 MOV，重算文件摘要并用 ffprobe 核对每段 2 秒，使用临时 UUID 模拟入库 ID。倒序 imports 仍选 ajgdhi，交换两份摘要返回 bindingMismatch。未在本组运行数据库或 r2 渲染。
+
 ## E01 合成素材交接
 
 独立实验，固定使用 3d5fba8 的 director.py，脚本会检查上述文件摘要。与 media-engine 约定的 [e01-sources.json](e01-sources.json) 单独声明十个合成源，键为原片段 ID，assetId 同名。每段 25 fps、50 帧、2 秒。此时长用于制作测试素材，公开转录本身没有时间证据，禁止将它当作真实语速或缺省时长。
