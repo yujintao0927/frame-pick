@@ -33,3 +33,4 @@ ffprobe -version
 - 复用 [E01 第三轮](e01/README.md) 的回放目录，运行 `& $py -B experiments/media-engine/test_captions.py "$work/evidence"`，可复测[模拟字幕投影、纠错、像素和音轨](../../docs/media-engine/captions.md)。
 - 同一回放目录运行 `& $py -B experiments/media-engine/test_framing.py "$work/evidence"`，可复测 [r2 横竖版预览与导出](../../docs/media-engine/framing.md)。检查四路样片和裁切、遮挡、代理丢失细节三个反例，临时目录保留每份样片的 18 张解码截图与 report.json。
 - [T08 写入失败与中断保护](../../docs/media-engine/export-guard.md)使用 `test_export_guard.py`，传 E01 的 `$work` 根目录和可信的后端调用方目录。另需后端 Python 依赖，离线运行，不接数据库。检查五种故障、旧片摘要、尝试目录清理及重试成片的逐帧来源和音轨。
+- [单版 JSON 离线字幕试渲染](../../docs/media-engine/caption-trial.md)使用 `test_caption_trial.py`，传 E01 的 `$work/evidence`，可选再传后端交接目录。检查合成对照与模拟后端交接的 r4/r3/r2 倒序生成、纠字、撤销、帧区间、音轨和 62 字逐字覆盖，并核对四份固定 worker 指纹未变。独立命令为 `caption_trial.py <handoff> [out]`。
