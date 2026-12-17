@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {identify, transfer, sha256, cut, acceptArtifact, validateProject, newer, checkMedia} from './e01.ts'
+
+const file = new File(['abcdef'], 'renamed.mov')
+const digest = await sha256(file)
+const sources = {a:{digestRef:digest, ref:'a.mov',text:'示例'}}
+test('只按本地合成清单的唯一摘要识别，拒绝同名异体与歧义',async()=>{
+  assert.equal(await identify(file,sources),'a')
+  await assert.rejects(identify(new File(['xyz'],'a.mov'),sources))
+  await assert.rejects(identify(file,{...sources,b:sources.a}))
+})
+test('断点恢复仅补缺块，提交完整有序的摘要清单',async()=>{
+  const sent=[]
+  const existing={n:1,sha256:await sha256(file.slice(0,3)),bytes:3}
+  const manifest=await transfer(file,3,[existing],async(n,data,hash)=>{
+    sent.push(n)
+    return {n,bytes:data.size,sha256:hash}
+  })
+  assert.deepEqual(sent,[2])
+  assert.deepEqual(manifest,[{n:1,sha256:existing.sha256},{n:2,sha256:await sha256(file.slice(3))}])
+  await assert.rejects(transfer(file,3,[{...existing,sha256:'bad'}],()=>assert.fail()))
+  await assert.rejects(transfer(file,0,[],()=>assert.fail()))
+  await assert.rejects(transfer(file,3,[],async()=>existing))
+})
+test('首秒波纹删除并拒绝旧回执',()=>{
+  const project={projectId:'synthetic-E01',revision:'r1',clips:[...'ajgdhi'].map((id,i)=>({
+    id,assetId:id,startUs:i*2000000,inUs:0,outUs:2000000
+  }))}
+  const cmd=cut(project)
+  assert.deepEqual(cmd.commands,[{op:'rippleDelete',clipId:'a',fromSourceUs:0,toSourceUs:1000000}])
+  assert.equal(cmd.baseRevision,'r1')
+  const next={...project,revision:'r2',clips:project.clips.map((c,i)=>({...c,
+    startUs:i?c.startUs-1000000:0,inUs:i?0:1000000}))}
+  validateProject(next)
+  assert.throws(()=>validateProject({...project,revision:'r2'}))
+  assert.throws(()=>cut(next))
+  assert.equal(acceptArtifact('r2','r1','r1'),false)
+  assert.equal(acceptArtifact('r2','r2','r1'),false)
+  assert.equal(acceptArtifact('r2','r2','r2'),true)
+})
+
+test('仅当前版本、当前任务的新序号能更新播放器',()=>{
+  const cursor={revision:'r2',jobId:'job2',seq:2}
+  const events=[['r1','job1',20],['r2','job1',19],['r2','job2',3],['r2','job2',2],['r1','job1',21]]
+  const accepted=[]
+  events.forEach(([revision,jobId,seq],i)=>{
+    if(newer(cursor,{revision,jobId,seq})){
+      cursor.seq=seq
+      accepted.push(i)
+    }
+  })
+  assert.deepEqual(accepted,[2])
+})
+
+test('服务端文件的版本、摘要和 Range 必须匹配当前任务',async()=>{
+  const response=(revision,etag,status=206)=>new Response('x',{status,headers:{
+    'X-Revision':revision,ETag:etag,'Content-Range':'bytes 0-0/100'
+  }})
+  const tag='"'+digest+'"'
+  await checkMedia(response('r2',tag),'r2',digest)
+  await assert.rejects(checkMedia(response('r1',tag),'r2',digest))
+  await assert.rejects(checkMedia(response('r2','bad'),'r2',digest))
+  await assert.rejects(checkMedia(response('r2',tag,200),'r2',digest))
+})
+
+if(process.env.FP_E01_CONTRACT){
+  test('跨分支 E01 工程、编辑请求、事件下标和结果显示策略',()=>{
+    const c=JSON.parse(readFileSync(process.env.FP_E01_CONTRACT,'utf8'))
+    assert.deepEqual(cut(c.project),c.edit)
+    validateProject(c.editedProject)
+    const cursor={...c.view}
+    const accepted=[]
+    c.events.forEach((event,index)=>{
+      if(newer(cursor,event)){
+        cursor.seq=event.seq
+        accepted.push(index)
+      }
+    })
+    assert.deepEqual(accepted,c.accepted)
+    for(const row of c.artifacts)
+      assert.equal(acceptArtifact(cursor.revision,row.requested,row.actual),row.display)
+  })
+}

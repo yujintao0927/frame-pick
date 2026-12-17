@@ -1,0 +1,220 @@
+import {useEffect,useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {api,cut,validateProject,newer,acceptArtifact,checkMedia,type Sources,type Project,type Render} from './e01.ts'
+import {delay,refresh,selectFiles,type Row} from './importer.ts'
+import {canExport,canProcess} from './upload.ts'
+import './studio.css'
+
+type Local = {captions:Record<string,string>,pictures:Record<string,boolean>,locked:boolean}
+type Version = {revision:string,jobId:string,artifactId:string,sha256:string}
+type Evidence = {before?:Project,after?:Project,edit?:ReturnType<typeof cut>,receipt?:unknown,
+  stale?:{received:string,current:string,accepted:boolean},artifacts:Version[]}
+const evidence:Evidence & {uploads:Record<string,string[]>}={artifacts:[],uploads:{}}
+const modes=['看片','文稿','多轨']
+const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
+function Studio(){
+  const [sources,setSources]=useState<Sources>({})
+  const [rows,setRows]=useState<Record<string,Row>>({})
+  const [busy,setBusy]=useState(false)
+  const [note,setNote]=useState('连接本地隔离服务…')
+  const [problem,setProblem]=useState('')
+  const [pause,setPause]=useState(false)
+  const [project,setProject]=useState<Project>()
+  const [artifact,setArtifact]=useState<Version>()
+  const [mode,setMode]=useState(0)
+  const [light,setLight]=useState(false)
+  const [time,setTime]=useState(0)
+  const [draft,setDraft]=useState('')
+  const [selected,select]=useState('a')
+  const [history,save]=useState<Local[]>([{captions:{},pictures:{},locked:false}])
+  const edits=history[history.length-1]
+  const video=useRef<HTMLVideoElement>(null)
+  const revision=useRef('')
+  const active=useRef(false)
+  const current=project?.clips.filter(c=>c.startUs<=Math.round(time*1e6)).at(-1)?.id || 'a'
+  const checked=Object.values(rows).filter(r=>r.checked&&canProcess(r.checked.view,r.checked.verification))
+  function allowed(p?:Project){
+    const ids=p?p.clips.map(c=>c.assetId):Object.keys(sources)
+    const refs=ids.flatMap(id=>rows[id]?.checked?[rows[id].checked!]:[])
+    return ids.length===refs.length && canExport(refs)
+  }
+  function update(id:string,row:Row){
+    const log=evidence.uploads[id]??=[]
+    const label=[row.label,row.progress].filter(Boolean).join(' ')
+    if(log.at(-1)!==label)log.push(label)
+    setRows(old=>({...old,[id]:row}))
+  }
+  async function run(fn:()=>Promise<void>){
+    if(active.current)return
+    active.current=true
+    setBusy(true);setProblem('')
+    try{await fn()}catch(e){setProblem(errorText(e));setNote('请核对服务状态后刷新重试')}
+    finally{active.current=false;setBusy(false)}
+  }
+  async function sync(manifest:Sources){
+    setRows({})
+    for(let attempt=0;attempt<120;attempt++){
+      const now=await refresh(manifest,update)
+      setRows(now)
+      if(!Object.values(now).some(r=>r.polling)){
+        setNote('已同步本机上传记录')
+        return
+      }
+      await delay(400)
+    }
+    throw Error('探测或验证仍在进行，刷新可恢复查询')
+  }
+  function install(p:Project){
+    validateProject(p)
+    if(revision.current==='r2'&&p.revision==='r1')return
+    revision.current=p.revision
+    setProject(p)
+    if(p.revision==='r1')evidence.before=p
+    else evidence.after=p
+  }
+  useEffect(()=>{void run(async()=>{
+    const response=await fetch('/e01-manifest',{cache:'no-store'})
+    if(!response.ok)throw Error('请使用 E01 本地开发服务器')
+    const manifest:Sources=await response.json()
+    if(Object.keys(manifest).sort().join('')!=='abcdefghij')throw Error('缺少 E01 十段清单')
+    setSources(manifest)
+    await sync(manifest)
+    try{install(await api.head())}
+    catch(e){if(errorText(e)!=='PROJECT_NOT_GENERATED')throw e}
+  })},[])
+
+  async function renderVersion(p:Project){
+    const r=p.revision
+    setNote('正在请求 '+r+' 的固定版本导出')
+    const {jobId}=await api.export(r)
+    const cursor={revision:r,jobId,seq:-1}
+    for(let n=0;n<180;n++){
+      const job:Render=await api.render(jobId)
+      const actual=job.revision??job.baseRevision
+      if(!actual || job.jobId!==jobId || actual!==r)throw Error('导出任务与固定版本不符')
+      if(!acceptArtifact(revision.current,r,actual))return
+      const event={revision:actual,jobId:job.jobId,seq:job.seq}
+      if(newer(cursor,event)){
+        cursor.seq=event.seq
+        setNote([r,job.stage,job.state].join(' · '))
+        if(job.state==='failed'||job.state==='cancelled')throw Error(job.error?.message||job.state)
+        if(job.state==='succeeded'){
+          if(!job.artifactId||!job.sha256)throw Error('缺少导出文件编号或摘要')
+          const response=await fetch(api.artifact(job.artifactId),{
+            headers:{Range:'bytes=0-0'},cache:'no-store',redirect:'error'
+          })
+          await checkMedia(response,r,job.sha256)
+          if(revision.current!==r)return
+          const result={revision:r,jobId,artifactId:job.artifactId,sha256:job.sha256}
+          evidence.artifacts.push(result)
+          setArtifact(result)
+          setNote(r+' 导出已完成，播放器读取服务端文件')
+          return
+        }
+      }
+      await delay(500)
+    }
+    throw Error('等待导出超时，请重新查询')
+  }
+  async function applyCut(p:Project){
+    const body=cut(p)
+    const receipt=await api.edit(body)
+    if(receipt.revision!=='r2'||receipt.parentId!==p.revision||receipt.groupId!==body.groupId)
+      throw Error('编辑回执与提交不符')
+    evidence.edit=body;evidence.receipt=receipt
+    const next=validateProject(await api.revision(receipt.revision))
+    if(next.revision!==receipt.revision)throw Error('工程版本不符')
+    setArtifact(undefined);setTime(0);install(next)
+    setNote('已保存 r2。请导出并回放 11 秒版本')
+  }
+  async function replayOld(){
+    const old=await api.revision('r1')
+    install(old)
+    evidence.stale={received:old.revision,current:revision.current,accepted:old.revision===revision.current}
+    setNote('回查 '+old.revision+'，当前仍为 '+revision.current)
+  }
+  function seek(id:string){
+    const clip=project?.clips.find(c=>c.id===id)
+    if(!clip)return
+    select(id)
+    if(video.current?.readyState)video.current.currentTime=clip.startUs/1e6
+  }
+  const ready=!problem&&allowed(project)
+  const src=artifact?.revision===project?.revision&&artifact?api.artifact(artifact.artifactId):undefined
+  return <main className={light?'light':''}>
+    <header><b>Frame Pick</b>
+      {modes.map((name,i)=><button key={name} aria-pressed={mode===i} onClick={()=>setMode(i)}>{name}</button>)}
+      <span className="push">E01 · 本地实连</span>
+      <button aria-pressed={light} onClick={()=>setLight(true)}>浅色</button>
+      <button aria-pressed={!light} onClick={()=>setLight(false)}>深色</button>
+    </header>
+    <p role="status">{note}</p>{problem&&<p role="alert">{problem}</p>}
+    <details open={!project}>
+      <summary>合成素材　{checked.length} / 10 完整验证通过</summary>
+      <div className="tools">
+        <input aria-label="选择 E01 合成文件" type="file" multiple accept=".mov" disabled={busy||!Object.keys(sources).length}
+          onChange={e=>{
+            const files=Array.from(e.target.files||[])
+            e.target.value=''
+            if(files.length)void run(async()=>{
+              setNote('核对合成文件摘要并上传…')
+              await selectFiles(files,sources,update,pause)
+              setPause(false);await sync(sources)
+            })
+          }}/>
+        <label><input type="checkbox" disabled={busy} checked={pause} onChange={e=>setPause(e.target.checked)}/>首块后暂停，刷新重选</label>
+        <button disabled={busy} onClick={()=>run(()=>sync(sources))}>同步进度</button>
+      </div>
+      {Object.entries(sources).map(([id,s])=><div key={id} className="file">
+        <code>{id}</code><span>{s.text}</span><small>{rows[id]?.label||'未上传'}　{rows[id]?.progress}</small>
+      </div>)}
+    </details>
+    <div className="tools">
+      {!project?<button className="primary" disabled={!ready||busy} onClick={()=>run(async()=>{
+        const p=await api.generate()
+        install(p);await renderVersion(p)
+      })}>生成并预览 E01</button>:<>
+        <strong>{project.revision}　{project.clips.map(c=>c.id).join(' · ')}</strong>
+        <button disabled={busy||!ready||project.revision!=='r1'} onClick={()=>run(()=>applyCut(project))}>剪掉开头 1 秒</button>
+        <button className="primary" disabled={busy||!ready} onClick={()=>run(()=>renderVersion(project))}>导出并回放 {project.revision}</button>
+        {project.revision==='r2'&&<button disabled={busy} onClick={()=>run(replayOld)}>回查旧版本</button>}
+      </>}
+    </div>
+    {project&&<>
+      <div className={'work mode'+mode}>
+        <section>
+          <div className="frame">
+            {/* Removing src alone can leave a playable r1 frame while r2 is pending. */}
+            <video key={project.revision} controls playsInline ref={video} src={src} onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
+              onError={()=>{if(src)setProblem('浏览器无法解码服务端文件，请检查格式')}}/>
+            {edits.pictures[current]&&<div className="picture">简历笔记　/　{current}</div>}
+            {edits.captions[current]&&<div className="subtitle">{edits.captions[current]}</div>}
+          </div>
+          <p>播放位置 {time.toFixed(2)} 秒　当前句 {current}　{src?'已加载导出链接':'等待当前版本导出'}</p>
+        </section>
+        <aside>
+          <strong>本地演练 · 不写入导出</strong>
+          <p>选中 {selected}　{sources[selected]?.text}</p>
+          <input type="text" aria-label="字幕草稿" placeholder="输入字幕草稿" value={draft} onChange={e=>setDraft(e.target.value)}/>
+          <div className="tools">
+            <button disabled={!draft.trim()} onClick={()=>{save([...history,{...edits,captions:{...edits.captions,[selected]:draft}}]);setDraft('')}}>改字幕</button>
+            <button disabled={edits.locked} onClick={()=>save([...history,{...edits,pictures:{...edits.pictures,[selected]:!edits.pictures[selected]}}])}>换图</button>
+            <button aria-pressed={edits.locked} onClick={()=>save([...history,{...edits,locked:!edits.locked}])}>{edits.locked?'解除画面锁定':'锁定画面'}</button>
+            <button disabled={history.length===1} onClick={()=>save(history.slice(0,-1))}>撤销本地修改</button>
+          </div>
+          <small>候选 · 第二步备用录制 f　历史 {history.length-1}</small>
+        </aside>
+      </div>
+      <div className={'clips mode'+mode}>
+        {project.clips.map(c=><button key={c.id} style={{flexGrow:c.outUs-c.inUs}} aria-pressed={selected===c.id} onClick={()=>seek(c.id)}>
+          {c.id}　{c.startUs/1e6}s {mode===1&&(edits.captions[c.id]||sources[c.id].text)}
+        </button>)}
+      </div>
+      {mode===2&&['字幕','原声'].map(track=><div className="clips" key={track}>
+        {project.clips.map(c=><button key={c.id} style={{flexGrow:c.outUs-c.inUs}} onClick={()=>seek(c.id)}>{track} {c.id}</button>)}
+      </div>)}
+      <details><summary>联调记录</summary><pre>{JSON.stringify(evidence,null,2)}</pre></details>
+    </>}
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<Studio/>)

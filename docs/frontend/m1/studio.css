@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 "Microsoft YaHei",sans-serif}
+main{--bg:#121614;--panel:#1c221f;--ink:#f0f4ed;--dim:#abb7b1;--line:#435049;--hot:#cff389;--on:#152010;color-scheme:dark;background:var(--bg);color:var(--ink);padding:16px 3%;min-height:100vh}
+main.light{--bg:#f4f5f1;--panel:#fff;--ink:#1c2923;--dim:#526259;--line:#c8d1c9;--hot:#246141;--on:#fff;color-scheme:light}
+header,.tools,.file,.clips{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}
+b{font:bold 19px Arial;margin-right:18px}
+button,input{font:inherit;color:inherit}
+button,input[type=text]{padding:7px 11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer}
+input[type=text]{width:100%;cursor:text}
+button:disabled{opacity:.5;cursor:default}
+button:hover:not(:disabled),button[aria-pressed=true]{border-color:var(--hot);color:var(--hot)}
+button.primary{background:var(--hot);color:var(--on)}
+button.primary:hover:not(:disabled){color:var(--on)}
+.push,small{margin-left:auto;color:var(--dim)}
+details,aside{padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+summary{cursor:pointer}
+.tools,.clips,details{margin:12px 0}
+.file{padding:6px;border-bottom:1px solid var(--line)}
+code,[role=status]{color:var(--hot)}
+[role=alert]{font-weight:700}
+.work{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,30%);gap:16px;align-items:start}
+.work.mode1{grid-template-columns:1fr 1fr}
+.work.mode1 aside{grid-row:1;grid-column:1}
+.work.mode2 section{width:min(100%,620px);margin:auto}
+.frame{position:relative;background:#000;aspect-ratio:16/9}
+video{display:block;width:100%;height:100%;position:absolute;color-scheme:dark}
+.picture,.subtitle{position:absolute;pointer-events:none;background:#ffedac;color:#151714;padding:6px 12px;top:20%;left:10%}
+.subtitle{background:#000c;color:white;top:auto;bottom:26%;max-width:80%;overflow-wrap:anywhere}
+.clips button{flex:1;white-space:nowrap}
+.clips.mode1 button{flex-basis:100%;text-align:left;white-space:normal}
+pre{overflow:auto}
+@media(max-width:740px){.work,.work.mode1{grid-template-columns:100%}.work.mode1 aside{grid-row:auto}input{max-width:100%}}
