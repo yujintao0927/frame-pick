@@ -57,6 +57,24 @@ class E01Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 qc.download(job | {field: bad}, "r2", "a" * 64)
 
+    def test_recovery_rejects_stale_evidence(self):
+        record = dict(jobId="export-recovery",
+                      interrupted=dict(state="running", epoch=1, seq=2),
+                      recovered=dict(state="succeeded", epoch=2, seq=5, digest="a" * 64))
+        evidence = dict(jobId=record["jobId"], epoch=2, sha256="a" * 64)
+        measured = dict(digestRef="a" * 64)
+        qc.takeover(record, evidence, measured)
+        for part, changes in [
+            ("interrupted", {"epoch": True}), ("interrupted", {"seq": 3}),
+            ("recovered", {"epoch": 1}), ("recovered", {"seq": 5.0}),
+            ("recovered", {"state": "cancelled"}), ("recovered", {"digest": "b" * 64}),
+        ]:
+            with self.subTest(part=part, changes=changes), self.assertRaises(ValueError):
+                qc.takeover(record | {part: record[part] | changes}, evidence, measured)
+        for changes in ({"jobId": "another"}, {"epoch": 1}, {"sha256": "b" * 64}):
+            with self.assertRaises(ValueError):
+                qc.takeover(record, evidence | changes, measured)
+
     def test_browser_stale(self):
         view = dict(before=fixture("r1"), after=fixture("r2"),
                     uploads={k: ["验证通过"] for k in "abcdefghij"},

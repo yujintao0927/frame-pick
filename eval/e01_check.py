@@ -214,17 +214,45 @@ def receipt(evidence, job, measured, manifest):
     for name, ids in [("render", [r["assetId"] for r in rows]), ("verify", ["rendered"])]:
         result = evidence[name + "Result"]
         require(result["type"] == "result" and result["jobId"] == job and result["stage"] == name
-                and result["assetIds"] == ids and result["epoch"] == evidence["epoch"]
+                and result["assetIds"] == ids and type(result["epoch"]) is int
+                and result["epoch"] == evidence["epoch"]
                 and result["digestRef"] == checksum and result["durationUs"] == measured["durationUs"],
                 "stage receipt " + name)
     verified = evidence["verifyResult"]
     counts(rev, verified["frames"], verified["samples"], verified["durationUs"])
 
 
-def downloads(folder, sources):
+def verified_sources(sources):
     manifest = load(sources / "manifest.json")["sources"]
     for s in ORDER:
         require(sha(sources / (s + ".mov")) == manifest[s]["digestRef"], "manifest digest")
+    return manifest
+
+
+def takeover(record, evidence, measured):
+    """FP12 single interruption after first claim, before rendering."""
+    require(record["jobId"] == evidence["jobId"] == "export-recovery", "recovery job")
+    for key, state, epoch, seq in (("interrupted", "running", 1, 2),
+                                   ("recovered", "succeeded", 2, 5)):
+        row = record[key]
+        require(row["state"] == state and type(row["epoch"]) is int and type(row["seq"]) is int
+                and (row["epoch"], row["seq"]) == (epoch, seq), key + " snapshot")
+    require(record["recovered"]["digest"] == measured["digestRef"] == evidence["sha256"]
+            and evidence["epoch"] == record["recovered"]["epoch"], "recovered receipt")
+
+
+def recovered(folder, sources):
+    record = load(folder / "recovery.json")
+    evidence = load(folder / "r2-receipt.json")
+    measured = decode(folder / "r2.mp4", "r2")
+    takeover(record, evidence, measured)
+    receipt(evidence, record["jobId"], measured, verified_sources(sources))
+    return dict(measured, jobId=record["jobId"], epoch=evidence["epoch"],
+                seq=record["recovered"]["seq"])
+
+
+def downloads(folder, sources):
+    manifest = verified_sources(sources)
     results = []
     for rev in TOTALS:
         record = load(folder / (rev + ".json"))
@@ -265,9 +293,10 @@ def main():
     media = sub.add_parser("decode")
     media.add_argument("revision", choices=TOTALS)
     media.add_argument("file", type=Path)
-    backend = sub.add_parser("downloads")
-    backend.add_argument("folder", type=Path)
-    backend.add_argument("sources", type=Path)
+    for name in ("downloads", "recovered"):
+        backend = sub.add_parser(name)
+        backend.add_argument("folder", type=Path)
+        backend.add_argument("sources", type=Path)
     view = sub.add_parser("browser")
     view.add_argument("record", type=Path)
     view.add_argument("contract", type=Path)
@@ -277,6 +306,8 @@ def main():
             result = replay(args.folder, args.sources)
         elif args.mode == "downloads":
             result = downloads(args.folder, args.sources)
+        elif args.mode == "recovered":
+            result = recovered(args.folder, args.sources)
         elif args.mode == "browser":
             result = browser(load(args.record), load(args.contract))
         else:

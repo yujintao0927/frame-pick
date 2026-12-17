@@ -54,3 +54,17 @@ foreach ($mode in 'none','lost','known','none') {
 ~~~
 
 原始记录留在本机，实验结束关闭回环服务、释放临时库。不要提交 Runtime、身份凭据、下载文件或请求日志。
+
+## FP12 · 调度进程退出后接管
+
+2026-12-17，评测侧固定 backend `b9cec73`、media-engine `37eabea`、ai-director `3b9d8f5` 的独立副本。用 Python 3.10.11 重新生成十份 MOV，依照 backend 的 `experiments/backend-import/E01.md` 中「故障复跑」执行 test_recovery.py。13 项通过，FastAPI 引用 OpenTelemetry 时有一条弃用警告。若未配置媒体变量，真实进程用例可能未被收集，务必核对 test_kill_and_recover 和 13 项总数。
+
+保留该次的 FP_RECOVERY_EVIDENCE、FP_E01_SOURCES 路径和 FFmpeg 环境，在 evaluation 根目录执行以下检查。第一项参数为含 recovery.json、r2-receipt.json 和 r2.mp4 的目录，第二项为含 manifest.json 和十份 MOV 的目录。
+
+~~~powershell
+python -B eval/e01_check.py recovered $env:FP_RECOVERY_EVIDENCE $env:FP_E01_SOURCES
+~~~
+
+- 真实调度进程领取后、编码前被终止。仅将该行租约推进至过期，原任务从 running（epoch 1，seq 2）恢复至 succeeded（epoch 2，seq 5）。使用真实渲染和验证进程。独立核对六源文件摘要、授权快照、两阶段回执、成片摘要、时间戳、逐帧来源和测试音。首帧 a25，帧 25 为 j0，11 秒、275 帧、528000 采样。评测侧重跑、后端恢复样片、未中断的 c109dac 下载均为 `5ebd663181e13a9334a6beb79c0b07631d7d170f99d94de6495142df3c446f43`。
+- 双竞争和取消使用真实 PostgreSQL 与受控回调。旧执行者迟到的成功或失败均未覆盖新结果，登记仅一份。撤权或取消后零登记。取消先取得锁时终态为 cancelled，登记先取得锁时为 succeeded。等待锁期间过期的失败不能写回，连续耗尽三次租约后未进入第四次渲染。
+- recovered 仅验上述固定单次中断样例。两份快照由测试程序采集，实际锁等待及登记数依赖数据库用例。未模拟真实等待 90 秒、API 重启、断电、跨主机恢复或浏览器取消。临时数据库随测试结束释放。
