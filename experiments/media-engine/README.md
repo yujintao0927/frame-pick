@@ -32,3 +32,4 @@ ffprobe -version
 - 单独运行 `& $py -B experiments/media-engine/test_offsets.py -v` 可复测[非零原点、VFR 帧间裁剪与拼接错位](../../docs/media-engine/offsets.md)。该实验使用相同依赖，在新临时目录中生成代理预览、原件导出和两个故障对照。
 - 复用 [E01 第三轮](e01/README.md) 的回放目录，运行 `& $py -B experiments/media-engine/test_captions.py "$work/evidence"`，可复测[模拟字幕投影、纠错、像素和音轨](../../docs/media-engine/captions.md)。
 - 同一回放目录运行 `& $py -B experiments/media-engine/test_framing.py "$work/evidence"`，可复测 [r2 横竖版预览与导出](../../docs/media-engine/framing.md)。检查四路样片和裁切、遮挡、代理丢失细节三个反例，临时目录保留每份样片的 18 张解码截图与 report.json。
+- [T08 写入失败与中断保护](../../docs/media-engine/export-guard.md)使用 `test_export_guard.py`，传 E01 的 `$work` 根目录和可信的后端调用方目录。另需后端 Python 依赖，离线运行，不接数据库。检查五种故障、旧片摘要、尝试目录清理及重试成片的逐帧来源和音轨。
