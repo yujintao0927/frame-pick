@@ -1,0 +1,85 @@
+(async()=>{
+  const find=selector=>document.querySelector(selector)
+  const button=name=>[...document.querySelectorAll('button')].find(b=>b.textContent===name)
+  const check=(ok,name)=>{if(!ok)throw Error(name)}
+  async function click(name){
+    const b=button(name)
+    check(b&&!b.disabled&&b.getClientRects().length,name)
+    b.click()
+    await new Promise(resolve=>setTimeout(resolve,30))
+  }
+  const status=name=>check(find('[role=status]').textContent==='本地草稿 · '+name+' · 未提交编辑',name)
+  const includes=text=>check(document.body.innerText.includes(text),text)
+  const modes=[]
+  if(!button('E03 · 投递总数').disabled)await click('E03 · 投递总数')
+  await click('重新打开样例')
+  if(button('深色'))await click('深色')
+  for(const [id,text] of [['a','我一共投了十份。'],['b','我一共投了十五份。']]){
+    await click('查看原话 '+id)
+    check(document.activeElement.id==='quote-'+id&&document.activeElement.innerText.includes(text),text)
+  }
+  await click('只保留 a')
+  await click('撤回本组选择')
+  status('待核')
+  await click('只保留 b')
+  for(const theme of ['dark','light']){
+    if(theme==='light')await click('浅色')
+    for(const view of ['看片','文稿','多轨']){
+      await click(view)
+      check(find('main.'+theme)&&button(view).ariaPressed==='true',view)
+      status('只保留 b')
+      check(find('[role=status]').nextElementSibling.innerText==='我一共投了十五份。','草稿原文')
+      includes('无法回听或逐词定位')
+      check(!find('audio,video'),'媒体')
+      modes.push(theme+view)
+    }
+  }
+  await click('两句都保留')
+  status('两句都保留')
+  await click('暂缓')
+  status('暂缓')
+  includes('仍待核对')
+  await click('E02 · 语句先后')
+  status('待核')
+  check(!button('只保留 a'),'排序禁止单选')
+  await click('交换先后')
+  includes('草稿顺序 d → b → a')
+  await click('b 与 d · 待核')
+  includes('真的，不建议。')
+  includes('第二点，先看看自己的储蓄。')
+  for(const action of ['交换先后','两句都保留']){
+    await click(action)
+    includes('与另一组的选择冲突')
+    includes('草稿顺序 d → b → a')
+    status('待核')
+  }
+  await click('暂缓')
+  await click('a 与 d · 交换先后')
+  status('交换先后')
+  if(!find('details').open)find('summary').click()
+  for(const action of ['模拟版本变化','模拟同文重转录']){
+    await click(action)
+    includes('旧回答不可用')
+    status('待核')
+    includes('草稿顺序 a → b → d')
+    check(button('b 与 d · 待核'),'旧暂缓')
+    await click('交换先后')
+    status('交换先后')
+  }
+  await click('重新打开样例')
+  status('待核')
+  await click('两句都保留')
+  await click('b 与 d · 待核')
+  await click('交换先后')
+  includes('草稿顺序 a → d → b')
+  await click('a 与 d · 两句都保留')
+  await click('撤回本组选择')
+  includes('草稿顺序 a → d → b')
+  check(button('b 与 d · 交换先后'),'撤回不影响另一组')
+  await click('E03 · 投递总数')
+  status('待核')
+  check(!find('audio,video'),'媒体')
+  const requests=performance.getEntriesByType('resource').filter(r=>/\/api\/|e01-manifest/.test(r.name))
+  check(!requests.length,'服务请求')
+  return {modes,conflicts:2,rejected:['revision','transcript','reopen','project'],api:requests.length}
+})()

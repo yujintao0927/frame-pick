@@ -1,0 +1,191 @@
+[
+  {
+    "simulated": true,
+    "id": "E03",
+    "method": "semantics:polarity",
+    "base": "polarity",
+    "inputDigest": "05caed4ff20845db7f38248778ca61f0638f59a30799844ab09e9e7fc5164ef6",
+    "brief": "两段都是同一轮真实投递的总数，没有口播稿。",
+    "before": {
+      "order": [],
+      "drop": [],
+      "review": [
+        [
+          "a",
+          "b"
+        ]
+      ]
+    },
+    "sources": {
+      "a": {
+        "text": "我一共投了十份。",
+        "ref": {
+          "inputId": "E03",
+          "inputDigest": "05caed4ff20845db7f38248778ca61f0638f59a30799844ab09e9e7fc5164ef6",
+          "segmentId": "a",
+          "segmentDigest": "d58419b44b9cb5a1a42359e45b11bf48038cec27073b4f43dc5e571e29d51bfc"
+        }
+      },
+      "b": {
+        "text": "我一共投了十五份。",
+        "ref": {
+          "inputId": "E03",
+          "inputDigest": "05caed4ff20845db7f38248778ca61f0638f59a30799844ab09e9e7fc5164ef6",
+          "segmentId": "b",
+          "segmentDigest": "d2e8fedf00372162af310ae90744b03f756d2b6a62cc1cdfd63416d262278d7f"
+        }
+      }
+    },
+    "cases": [
+      {
+        "caseId": "review:a+b",
+        "kind": "review",
+        "location": "review",
+        "refs": [
+          {
+            "inputId": "E03",
+            "inputDigest": "05caed4ff20845db7f38248778ca61f0638f59a30799844ab09e9e7fc5164ef6",
+            "segmentId": "a",
+            "segmentDigest": "d58419b44b9cb5a1a42359e45b11bf48038cec27073b4f43dc5e571e29d51bfc"
+          },
+          {
+            "inputId": "E03",
+            "inputDigest": "05caed4ff20845db7f38248778ca61f0638f59a30799844ab09e9e7fc5164ef6",
+            "segmentId": "b",
+            "segmentDigest": "d2e8fedf00372162af310ae90744b03f756d2b6a62cc1cdfd63416d262278d7f"
+          }
+        ],
+        "texts": [
+          "我一共投了十份。",
+          "我一共投了十五份。"
+        ],
+        "reason": "证据不足的局部待核组，请核对原话后决定整组保留、选一段或暂不处理。",
+        "allowed": [
+          "keepAll",
+          "select",
+          "defer"
+        ],
+        "groupDigest": "52d8b325c45e29e2761830266813e6d518273621b254c1a12ca61a5a68ba41c8"
+      }
+    ]
+  },
+  {
+    "simulated": true,
+    "id": "E02",
+    "method": "semantics:polarity",
+    "base": "polarity",
+    "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+    "brief": "只删口误，保留强调。",
+    "before": {
+      "order": [
+        "a",
+        "b",
+        "d"
+      ],
+      "drop": [
+        "c"
+      ],
+      "review": []
+    },
+    "sources": {
+      "a": {
+        "text": "我不建议裸辞。",
+        "ref": {
+          "inputId": "E02",
+          "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+          "segmentId": "a",
+          "segmentDigest": "dc1f5fb73181b968c9ead697feda08bad8da81fefd57beccd83879d8c26de348"
+        }
+      },
+      "b": {
+        "text": "真的，不建议。",
+        "ref": {
+          "inputId": "E02",
+          "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+          "segmentId": "b",
+          "segmentDigest": "b479d198b0f76afb38e5a1ec4cf362a09e32f1060c3ef3fd19275f3602b4d953"
+        }
+      },
+      "c": {
+        "text": "我想说的第二……重新来。",
+        "ref": {
+          "inputId": "E02",
+          "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+          "segmentId": "c",
+          "segmentDigest": "9e4bb81a82b886c6c2287f6778494b52af2caae763f6a1ac3a503439d1992610"
+        }
+      },
+      "d": {
+        "text": "第二点，先看看自己的储蓄。",
+        "ref": {
+          "inputId": "E02",
+          "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+          "segmentId": "d",
+          "segmentDigest": "e3efb47abbe03fcf7610061b8e82320add2d53fa865d268e8e1d7f91f6003cb8"
+        }
+      }
+    },
+    "cases": [
+      {
+        "caseId": "order:a+d",
+        "kind": "order",
+        "location": "order",
+        "refs": [
+          {
+            "inputId": "E02",
+            "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+            "segmentId": "a",
+            "segmentDigest": "dc1f5fb73181b968c9ead697feda08bad8da81fefd57beccd83879d8c26de348"
+          },
+          {
+            "inputId": "E02",
+            "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+            "segmentId": "d",
+            "segmentDigest": "e3efb47abbe03fcf7610061b8e82320add2d53fa865d268e8e1d7f91f6003cb8"
+          }
+        ],
+        "texts": [
+          "我不建议裸辞。",
+          "第二点，先看看自己的储蓄。"
+        ],
+        "reason": "先后关系未判定（unknown）：请核对原话后决定维持当前顺序、调整先后或暂不处理。",
+        "allowed": [
+          "keepAll",
+          "reorder",
+          "defer"
+        ],
+        "groupDigest": "2b848b105a4382399021c5e5eab96cbf3eba8ee08dc161b8ef0ff92a76eaebb4"
+      },
+      {
+        "caseId": "order:b+d",
+        "kind": "order",
+        "location": "order",
+        "refs": [
+          {
+            "inputId": "E02",
+            "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+            "segmentId": "b",
+            "segmentDigest": "b479d198b0f76afb38e5a1ec4cf362a09e32f1060c3ef3fd19275f3602b4d953"
+          },
+          {
+            "inputId": "E02",
+            "inputDigest": "2723575118d787431d8e0bed33d079a620176c0983a59ce0f957cee6963118ae",
+            "segmentId": "d",
+            "segmentDigest": "e3efb47abbe03fcf7610061b8e82320add2d53fa865d268e8e1d7f91f6003cb8"
+          }
+        ],
+        "texts": [
+          "真的，不建议。",
+          "第二点，先看看自己的储蓄。"
+        ],
+        "reason": "先后关系未判定（unknown）：请核对原话后决定维持当前顺序、调整先后或暂不处理。",
+        "allowed": [
+          "keepAll",
+          "reorder",
+          "defer"
+        ],
+        "groupDigest": "e05410393504a4501c53549b87e0f972ecccdfc17660ebdc0b07deb8d1d65529"
+      }
+    ]
+  }
+]

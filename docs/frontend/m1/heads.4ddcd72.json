@@ -1,0 +1,39 @@
+{
+  "E03": {
+    "projectId": "demo-count",
+    "revision": "rev-7",
+    "bindings": {
+      "a": {
+        "assetId": "asset-42",
+        "clipId": null,
+        "transcriptRef": "mock-31"
+      },
+      "b": {
+        "assetId": "asset-53",
+        "clipId": null,
+        "transcriptRef": "mock-32"
+      }
+    }
+  },
+  "E02": {
+    "projectId": "demo-order",
+    "revision": "rev-8",
+    "bindings": {
+      "a": {
+        "assetId": "asset-12",
+        "clipId": "clip-17",
+        "transcriptRef": "mock-41"
+      },
+      "b": {
+        "assetId": "asset-19",
+        "clipId": "clip-25",
+        "transcriptRef": "mock-42"
+      },
+      "d": {
+        "assetId": "asset-23",
+        "clipId": "clip-91",
+        "transcriptRef": "mock-43"
+      }
+    }
+  }
+}

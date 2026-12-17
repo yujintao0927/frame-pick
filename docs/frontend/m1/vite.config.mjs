@@ -8,7 +8,7 @@ const runtime=process.env.FP_E01_RUNTIME
 const port=Number(process.env.FP_E01_PORT || 18761)
 const prefix='/api/v1/projects/synthetic-E01'
 export default defineConfig({
-  build:{rollupOptions:{input:['index.html','e01.html']}},
+  build:{rollupOptions:{input:['index.html','e01.html','manual.html']}},
   server:{
     host:'127.0.0.1',strictPort:true,cors:false,
     proxy:runtime ? {
