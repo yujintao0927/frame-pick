@@ -19,6 +19,32 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## E01 合成素材交接
+
+独立实验，固定使用 3d5fba8 的 director.py，脚本会检查上述文件摘要。与 media-engine 约定的 [e01-sources.json](e01-sources.json) 单独声明十个合成源，键为原片段 ID，assetId 同名。每段 25 fps、50 帧、2 秒。此时长用于制作测试素材，公开转录本身没有时间证据，禁止将它当作真实语速或缺省时长。
+
+从仓库根目录执行，选择尚不存在的输出目录。
+
+```powershell
+$exp = 'experiments/ai-director'
+$out = "$exp/runs/e01-demo"
+python "$exp/director.py" $out
+python "$exp/clips.py" "$out/B1.jsonl" "$out/project.json" --manifest "$exp/e01-sources.json"
+(Get-Content "$out/project.json" -Raw -Encoding utf8 | ConvertFrom-Json).clips
+python -m unittest discover -s $exp -p test_clips.py -v
+```
+
+读取唯一匹配的 B1 行，按原始输入重算并核对候选及证据摘要。全部源必须有明确的整数微秒区间和时长，满足 0 ≤ inUs < outUs ≤ durationUs。只支持整段 1 倍速，startUs 从零累加已选区间长度。输出沿用 architecture afbf2e5 的 edit.project 字段，不包含导出命令或新契约。媒体组按 assetId 解析合成文件，渲染前仍须核实实际时长与帧率。
+
+| 片段 | a | j | g | d | h | i |
+|---|---:|---:|---:|---:|---:|---:|
+| 工程起点（秒） | 0 | 2 | 4 | 6 | 8 | 10 |
+| 输出帧区间 | [0,50) | [50,100) | [100,150) | [150,200) | [200,250) | [250,300) |
+
+预期 12 秒共 300 帧，补充 d 在 g 后，试音 e、重录 f、废句 c 和中断 b 都不入轨。可用 test_clips.py 中的独立临时目录用例复跑拒绝路径。删去 j 的 outUs 返回 missingEvidence，把 a 的 outUs 改为 2000001 返回 invalidInterval，把前两条从 order 移入同一 review 组返回 needsReview。缺源、错绑、截短、重复候选、摘要或顺序漂移也拒绝。验证失败退出 2，不生成部分工程，不覆盖旧文件。该实验只交付完整工程，争议存在时暂停本次导出，原始 B1 结果仍可检查。
+
+**2026-12-17 联测记录**　媒体组直接消费交接的 project.json 并反馈实际回读 12 秒、300 帧、576000 个音频采样。六段各自源帧 0–49 完整出现，四个排除段均为零帧。独立重跑 B1 文件摘要一致。本组用媒体 timeline.sequence 和 tick 复核了上表边界，复跑工程与交接文件逐字节一致。仅验证合成素材流转，未验证真实语音与剪切自然度。
+
 ## 本地 C1
 
 仅此步骤需要额外下载。以下按本轮 Windows x64、Python 3.10 和 uv 环境复现，约 1.12 GB 权重，不请求外部推理服务。先执行上面的基线命令建立 demo 目录。一个新实验换一个 run 路径。模型推理入口固定读取仓库 eval/inputs.jsonl，模型只见逐条 brief、segments 和可选 context，不接收样例 id、评测文件、其他样例或规则输出。安装和下载结束后可断网运行。

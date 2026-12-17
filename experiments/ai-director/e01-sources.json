@@ -1,0 +1,17 @@
+{
+  "id": "E01",
+  "inputDigest": "49af23b6d27ac8e635efe6098f71630f889bcc7b2093245c60b15ada5887bd01",
+  "fps": 25,
+  "sources": {
+    "h": {"assetId":"h","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "c": {"assetId":"c","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "a": {"assetId":"a","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "g": {"assetId":"g","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "d": {"assetId":"d","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "i": {"assetId":"i","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "b": {"assetId":"b","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "f": {"assetId":"f","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "j": {"assetId":"j","durationUs":2000000,"inUs":0,"outUs":2000000},
+    "e": {"assetId":"e","durationUs":2000000,"inUs":0,"outUs":2000000}
+  }
+}
