@@ -44,6 +44,15 @@ FLOAT_KEYS = {
     "minIoU", "changedPixelsMatch", "oldChangedPixelsMatch", "newChangedPixelsMatch",
     "minGlyphCoverage",
 }
+RECEIPT_COMPACT_FIELDS = (
+    "revision", "baseVideoRevision", "jobId", "planId", "profileRef", "mediaCase",
+    "displayText", "lines", "observedFrames", "pcmSHA256", "sourceArtifactId",
+)
+RECEIPT_COMPACT_KEYS = set(RECEIPT_COMPACT_FIELDS) | {"result"}
+RESULT_KEYS = {
+    "jobId", "revision", "baseRevision", "planId", "profileRef", "seq",
+    "state", "stage", "artifactId", "sha256",
+}
 
 
 def load_media(media_dir, font=None):
@@ -169,6 +178,23 @@ def check_glyphs(reported, computed, count):
         close(other["minCoverage"], entry["minCoverage"], "glyphs")
 
 
+def check_result_download(holder, request, trial, actual, rev):
+    if "result" in holder:
+        result = holder["result"]
+        require(isinstance(result, dict) and set(result) == RESULT_KEYS, "RESULT")
+        require(result["jobId"] == result["artifactId"] == request["jobId"]
+                and result["revision"] == result["baseRevision"] == rev
+                and result["planId"] == request["planId"]
+                and result["profileRef"] == request["profileRef"]
+                and type(result["seq"]) is int and 0 < result["seq"] < 2**53
+                and result["state"] == "succeeded" and result["stage"] == "verify"
+                and result["sha256"] == actual and actual != trial["base"]["sha256"],
+                "RESULT")
+    if "download" in holder:
+        same(holder["download"], {"artifactId": request["jobId"], "X-Revision": rev,
+                                  "ETag": '"' + actual + '"', "sha256": actual}, "DOWNLOAD")
+
+
 def check_report_run(media, digest, row, request, binding, trial, output, contract_row):
     require(isinstance(row, dict) and RUN_KEYS <= set(row)
             and set(row) - RUN_KEYS <= {"result", "download"}, "INVALID_RECEIPT")
@@ -211,21 +237,7 @@ def check_report_run(media, digest, row, request, binding, trial, output, contra
     expected = contract_row["result"]["sha256"]
     require(actual == row["sha256"] == expected
             == contract_row["download"]["sha256"], "DIGEST")
-    if "result" in row:
-        result = row["result"]
-        require(isinstance(result, dict) and set(result) == {
-            "jobId", "revision", "baseRevision", "planId", "profileRef", "seq",
-            "state", "stage", "artifactId", "sha256"}, "RESULT")
-        require(result["jobId"] == result["artifactId"] == request["jobId"]
-                and result["revision"] == result["baseRevision"] == rev
-                and result["planId"] == request["planId"]
-                and result["profileRef"] == request["profileRef"]
-                and type(result["seq"]) is int and 0 < result["seq"] < 2**53
-                and result["state"] == "succeeded" and result["stage"] == "verify"
-                and result["sha256"] == actual, "RESULT")
-    if "download" in row:
-        same(row["download"], {"artifactId": request["jobId"], "X-Revision": rev,
-                               "ETag": '"' + actual + '"', "sha256": actual}, "DOWNLOAD")
+    check_result_download(row, request, trial, actual, rev)
     return dict(metrics, sha256=actual, file=name)
 
 
@@ -280,7 +292,40 @@ def check_report(media, digest, report, requests, bindings, trial, output):
     return results
 
 
-def verify(media_dir, handoff_dir, output_dir, base=None, registration=None, font=None):
+def check_receipts(output, receipts_dir, requests, trial, report, results):
+    folder = Path(receipts_dir).resolve() if receipts_dir is not None else output
+    paths = {rev: folder / (rev + "-receipt.json") for rev in ("r2", "r3", "r4")}
+    present = [rev for rev, path in paths.items() if path.is_file()]
+    if not present:
+        if receipts_dir is not None:
+            raise ValueError("MISSING_RECEIPTS")
+        return []
+    require(len(present) == 3, "MISSING_RECEIPTS")
+    report_runs = {row["revision"]: row for row in report["runs"]}
+    for rev in ("r2", "r3", "r4"):
+        request, actual = requests[rev], results[rev]["sha256"]
+        require(paths[rev].is_file(), "MISSING_RECEIPT_" + rev.upper())
+        receipt = read(paths[rev])
+        require(isinstance(receipt, dict), "INVALID_RECEIPT")
+        keys = set(receipt)
+        if ("result" in receipt and RECEIPT_COMPACT_KEYS <= keys
+                and keys - RECEIPT_COMPACT_KEYS <= {"download"}):
+            for key in RECEIPT_COMPACT_FIELDS:
+                same(receipt[key], request[key], "RECEIPT_" + key)
+            require(receipt["baseVideoRevision"] == "r2", "RECEIPT_BINDING")
+            check_result_download(receipt, request, trial, actual, rev)
+        elif RUN_KEYS <= keys and keys - RUN_KEYS <= {"result", "download"}:
+            row = {key: value for key, value in receipt.items()
+                   if key not in ("result", "download")}
+            same(row, report_runs[rev], "RECEIPT_ROW")
+            check_result_download(receipt, request, trial, actual, rev)
+        else:
+            raise ValueError("INVALID_RECEIPT")
+    return ["r2", "r3", "r4"]
+
+
+def verify(media_dir, handoff_dir, output_dir, base=None, registration=None,
+           font=None, receipts=None):
     media, digest = load_media(media_dir, font)
     e01, captions, history, trial = load_fixtures()
     font_path = os.environ.get("FP_FONT")
@@ -329,11 +374,13 @@ def verify(media_dir, handoff_dir, output_dir, base=None, registration=None, fon
         "frames": trial["base"]["frames"], "samples": trial["base"]["samples"],
     }, "BASE")
     results = check_report(media, digest, report, requests, bindings, trial, output)
+    receipts_status = check_receipts(output, receipts, requests, trial, report, results)
     require(digest(base_path) == base_before, "BASE_CHANGED")
 
     return {
         "sourceArtifactId": source,
         "registration": registration_status,
+        "receipts": receipts_status,
         "base": {"sha256": base_before, "pcmSHA256": base_pcm,
                  "frames": trial["base"]["frames"], "samples": trial["base"]["samples"]},
         "runs": [{
@@ -357,11 +404,14 @@ if __name__ == "__main__":
     parser.add_argument("--base", type=Path, help="base video path (default handoff/baseVideo)")
     parser.add_argument("--registration", type=Path,
                         help="backend ordinary evidence directory with r2.json and r2-receipt.json")
+    parser.add_argument("--receipts", type=Path,
+                        help="directory with independent r2/r3/r4-receipt.json files "
+                             "(default output dir when present)")
     parser.add_argument("--font", type=Path, help="font path (default FP_FONT)")
     args = parser.parse_args()
     try:
         result = verify(args.media, args.handoff, args.output, args.base,
-                        args.registration, args.font)
+                        args.registration, args.font, args.receipts)
     except (ValueError, AssertionError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1)

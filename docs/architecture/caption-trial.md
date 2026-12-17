@@ -38,6 +38,7 @@ backend `2e8173a` 的 `trial.py inputs` 产出 `base.mp4` 与 `r2.json`/`r3.json
 - 单版 JSON 固定 22 字段，逐字段核对目标版本快照、底片、配置、12 个模拟词、9 条引用、分行、帧区间与 PCM 摘要；再用媒体 `compile_cues` 重算计划与 `planId`。三版 `jobId` 与 `planId` 互不相同，`sourceArtifactId` 指向同一真实 r2 成片 ID（拒绝占位 `clean-r2`）。
 - 实算 `base.mp4` 的文件摘要并解码核对 275 帧、528000 采样及 PCM 摘要。传入 `--registration` 时另核对 backend ordinary `r2.json`/`r2-receipt.json` 的登记任务、快照、渲染/验证回执、底片 ID 与摘要；目录内有 `r2.mp4` 时也核摘要。
 - 核对 media `report.json` 顶层、生成顺序与 r2/r3/r4 的 `jobId`、`planId`、`sourceArtifactId`、`profileRef`、`mediaCase`、`binding`、文件名 `$jobId-export.mp4` 与 SHA-256。实际解码三份 MP4，核对逐帧读回、整句 IoU、旧/新字差异像素匹配、62 个非空白字符的逐字笔画覆盖与 PCM；报告指标和全部 `glyphs` 必须与复算一致。r2 与 r4 字节相同，但版本、任务、计划和文件归属不能互换；r3 必须与 r2 不同。
+- 输出目录内有独立回执 `r2-receipt.json`/`r3-receipt.json`/`r4-receipt.json` 时，或通过 `--receipts` 另指目录时，三份必须齐全并逐版核对版本、任务、计划、底片 ID、`result`/`download` 与实际成片摘要；支持媒体独立回执的紧凑形状（11 字段加 `result`、可选 `download`）和后端 `receipt` 提取的 26 键报告行。只留部分回执或换成其他包的回执均拒绝。
 
 用已有 37eabea 样片、E01 r2 底片和 backend 实际 ordinary `r2.json`/`r2-receipt.json` 的只读副本跑 [负例回归](../../contracts/verify_caption_handoff_test.py)：
 
@@ -48,7 +49,16 @@ backend `2e8173a` 的 `trial.py inputs` 产出 `base.mp4` 与 `r2.json`/`r3.json
 
 `$samples` 含三份 `trial-r*-export.mp4`、`fault-no-stop-export.mp4` 和旧报告；脚本只在临时目录复制这些现有字节并组装 media 报告形状的夹具，不重编码。本次 1 个正例通过且夹具文件摘要未变，38 个负例按预期拒绝：漏标点（整句模板和完整入口均以句号逐字覆盖 0 拒绝）、错计划、错快照、错底片、错配置、错帧、错 PCM、错绑定、r2/r4 同字节回执/文件混用、登记不一致、缺文件和指标篡改等。
 
-**格式核对与缺口。** 只读核对 backend `2e8173a` 的 `trial.py` 与 media-engine `3447d29` 的 `caption_trial.py`：单版请求 22 键、media `report.json` 顶层 11 键与每版 26 键均与校验器一致；用本机实际 backend 交接 JSON（`export-2580…`）和同源 media 实际输出目录跑通只读入口，得到 `306d16c910c8`、`a99fd2efcc3e`、`306d16c910c8` 三个成片摘要。仍需两处配合：backend `trial.py verify` 要求回执含 `result` 且拒绝额外键，而 media `report.json` 的每版是带指标与 `glyphs` 的验收行、不含 `result`；只读入口直接验收媒体报告并兼容可选 `result`/`download`，若要 backend `verify` 直接消费媒体回执，需一方补转换或对齐。另 backend `inputs` 输出目录不携带普通导出登记回执，登记核对用 `--registration` 另指 backend ordinary 目录；本机未保留同一目录同时含登记回执、交接 JSON 与媒体输出的完整实物，登记、交接与媒体输出分别用上述真实证据核对。
+**跨库串用反例。** main 用同一组提交生成的 `fp-main-4eae506-c` 与 `fp-main-4eae506-b` 都含 `ordinary/`、`input/`、`output/`，两份底片字节摘要同为 `5ebd663181e1…`，登记 ID 分别为 `export-0be5…` 与 `export-d12e…`。[跨库回归](../../contracts/verify_caption_handoff_cross_test.py)只读两包并用临时副本混合，不修改原包：
+
+```powershell
+& $py -B contracts/verify_caption_handoff_cross_test.py "$media" "$pkg_c" "$pkg_b" `
+  --receipt-dir "$receipts" --receipt-handoff "$receipt_handoff" --font $env:FP_FONT
+```
+
+本次两包各自带 `--registration` 通过；12 个串用反例全部拒绝：整包或单文件交叉替换登记（`BASE_REGISTRATION`/`BASE_RECEIPT`）、交叉替换输出报告（`BASE_ARTIFACT`）、把另一包的媒体独立回执注入输出或经 `--receipts` 指定（`RECEIPT_jobId`）、同一包内把 `r2-receipt.json` 拷作 `r4-receipt.json`（r2/r4 成片同字节仍因 `RECEIPT_revision` 拒绝）、拷作 `r3-receipt.json`（`RECEIPT_revision`）、缺少一份独立回执（`MISSING_RECEIPTS`）。另用媒体组实际生成的独立回执目录与同源交接配对作为 donor 正例通过（`receipts=['r2','r3','r4']`）。脚本结束时核对原包全部文件摘要未变。底片字节相同无法靠摘要区分来源，必须由登记 ID、任务 ID、计划与独立回执绑定共同判定。
+
+**格式核对与配合项。** 只读核对 backend `2e8173a` 的 `trial.py` 与 media-engine `3447d29` 的 `caption_trial.py`：单版请求 22 键、media `report.json` 顶层 11 键与每版 26 键均与校验器一致；用本机实际 backend 交接 JSON（`export-2580…`）和同源 media 实际输出目录跑通只读入口，得到 `306d16c910c8`、`a99fd2efcc3e`、`306d16c910c8` 三个成片摘要。main 提供的完整包 `fp-main-4eae506-c`/`-b` 同时含 `ordinary/`、`input/`、`output/`，两包均可带 `--registration` 通过；媒体组实际生成的独立回执目录也可作为 donor 通过（`receipts=['r2','r3','r4']`）。独立回执的生成与 `trial.py verify` 由 media-engine/backend 负责，架构只读入口同时接受媒体紧凑回执（11 字段加 `result`/`download`）和后端 `receipt` 提取的 26 键报告行两种形状，并分别核对实际成片与跨包替换。普通 `inputs` 输出目录自身不带登记回执，登记核对通过 `--registration` 指向同包 `ordinary/` 完成。
 
 ## 复跑
 
