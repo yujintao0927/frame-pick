@@ -1,5 +1,7 @@
 # 工程与调用契约草案 A1
 
+**M1 增量**　以 [contracts](../../contracts/README.md) 的样例为准。导入采用 backend 256e282 的异步流程，覆盖 07 的同步完成示意。complete 返回 202 和 jobId，任务探测成功且 uploadState=ready 才暴露 assetId。首次创建时已验证且同权可复用的素材可直接返回 ready。其余草案未整体冻结。
+
 [总览](README.md) · FP01–09、11–12 · 在 [07 的两个 JSON](../07-backend.md) 上增量讨论。A1 是讨论稿编号，现有示例仍为 schemaVersion 1。以下字段还没有线上兼容承诺。
 
 ## 唯一可写路径

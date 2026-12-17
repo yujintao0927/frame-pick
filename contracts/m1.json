@@ -1,0 +1,263 @@
+{
+  "edit": {
+    "project": {
+      "schemaVersion": 1,
+      "projectId": "demo",
+      "revision": "r1",
+      "timeUnit": "us",
+      "clips": [
+        {
+          "id": "a",
+          "assetId": "A",
+          "inUs": 2000000,
+          "outUs": 7000000,
+          "startUs": 0
+        },
+        {
+          "id": "b",
+          "assetId": "B",
+          "inUs": 1000000,
+          "outUs": 5000000,
+          "startUs": 5000000
+        }
+      ],
+      "overlays": [
+        {
+          "id": "note",
+          "anchor": {
+            "clipId": "b",
+            "sourceUs": 2000000
+          },
+          "durationUs": 1000000,
+          "kind": "text",
+          "text": "示例",
+          "locked": false
+        }
+      ]
+    },
+    "request": {
+      "baseRevision": "r1",
+      "groupId": "edit-01",
+      "commands": [
+        {
+          "op": "rippleDelete",
+          "clipId": "a",
+          "fromSourceUs": 2000000,
+          "toSourceUs": 3000000
+        }
+      ]
+    },
+    "receipt": {
+      "projectId": "demo",
+      "revision": "r2",
+      "parentId": "r1",
+      "groupId": "edit-01",
+      "clipMap": {
+        "a": [
+          "a"
+        ],
+        "b": [
+          "b"
+        ]
+      },
+      "orphanIds": [],
+      "invalidated": {
+        "oldUs": [
+          [
+            0,
+            9000000
+          ]
+        ],
+        "newUs": [
+          [
+            0,
+            8000000
+          ]
+        ]
+      },
+      "preview": {
+        "revision": "r2",
+        "state": "pending"
+      }
+    },
+    "before": [
+      9000000,
+      6000000
+    ],
+    "after": [
+      8000000,
+      5000000
+    ],
+    "conflict": {
+      "code": "REVISION_CONFLICT",
+      "message": "工程已有新版本，请核对本地修改。",
+      "retryable": false,
+      "requestId": "req3",
+      "currentRevision": "r2",
+      "conflictIds": [
+        "a"
+      ]
+    }
+  },
+  "time": {
+    "audio": {
+      "firstPts": "-4800",
+      "timeBase": [
+        1,
+        48000
+      ]
+    },
+    "video": {
+      "firstPts": "0",
+      "timeBase": [
+        1001,
+        30000
+      ],
+      "pts": [
+        "0",
+        "28",
+        "29",
+        "30",
+        "32",
+        "33"
+      ]
+    },
+    "origin": [
+      -1,
+      10
+    ],
+    "sourceUs": [
+      1101000,
+      1117000
+    ],
+    "ticks": [
+      "30",
+      "31"
+    ],
+    "selected": [
+      "30"
+    ],
+    "projectUs": [
+      0,
+      1017000,
+      1101001,
+      2000000
+    ],
+    "fps": [
+      30000,
+      1001
+    ],
+    "sampleRate": 48000,
+    "frameCounts": [
+      31,
+      2,
+      27
+    ],
+    "sampleCounts": [
+      48816,
+      4033,
+      43151
+    ],
+    "next": {
+      "sourceUs": [
+        1117000,
+        1201100
+      ],
+      "ticks": [
+        "31",
+        "33"
+      ],
+      "selected": [
+        "32"
+      ]
+    }
+  },
+  "import": {
+    "complete": {
+      "status": 202,
+      "body": {
+        "uploadId": "u1",
+        "state": "uploaded",
+        "jobId": "j1"
+      }
+    },
+    "invalid": {
+      "jobId": "j1",
+      "uploadId": "u1",
+      "seq": 4,
+      "state": "failed",
+      "stage": "probe",
+      "uploadState": "probe_failed",
+      "error": {
+        "code": "INVALID_MEDIA",
+        "message": "无法解码，请替换文件。",
+        "retryable": false,
+        "requestId": "req1"
+      }
+    },
+    "ready": {
+      "jobId": "j9",
+      "uploadId": "u9",
+      "seq": 5,
+      "state": "succeeded",
+      "stage": "probe",
+      "uploadState": "ready",
+      "assetId": "A"
+    },
+    "unavailable": {
+      "jobId": "j3",
+      "uploadId": "u3",
+      "seq": 8,
+      "state": "failed",
+      "stage": "probe",
+      "uploadState": "probe_failed",
+      "error": {
+        "code": "PROBE_UNAVAILABLE",
+        "message": "Probe unavailable",
+        "retryable": true,
+        "requestId": "req2"
+      }
+    },
+    "retry": {
+      "status": 202,
+      "body": {
+        "jobId": "j4"
+      }
+    },
+    "latest": {
+      "uploadId": "u3",
+      "jobId": "j4"
+    },
+    "recovered": {
+      "jobId": "j4",
+      "uploadId": "u3",
+      "seq": 2,
+      "state": "succeeded",
+      "stage": "probe",
+      "uploadState": "ready",
+      "assetId": "C"
+    },
+    "events": [
+      {
+        "jobId": "j4",
+        "seq": 1
+      },
+      {
+        "jobId": "j4",
+        "seq": 2
+      },
+      {
+        "jobId": "j3",
+        "seq": 8
+      },
+      {
+        "jobId": "j4",
+        "seq": 1
+      }
+    ],
+    "accepted": [
+      0,
+      1
+    ]
+  }
+}
