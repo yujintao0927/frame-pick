@@ -7,7 +7,7 @@ export type Upload = {
   uploadId:string,sourceId:string,state:UploadState,sha256:string,partSize:number,
   parts:Part[],jobId?:string,assetId?:string
 }
-export type EventRef = {revision:string,jobId:string,seq:number}
+export type EventRef = {revision:string,jobId:string,seq:number,baseRevision?:string}
 export type Render = {jobId:string,state:string,stage:string,seq:number,
   baseRevision?:string,revision?:string,artifactId?:string,sha256?:string,error?:Job['error']}
 
@@ -65,6 +65,7 @@ export function acceptArtifact(current:string,requested:string,actual:string){
 }
 export function newer(current:EventRef, incoming:EventRef){
   return current.revision===incoming.revision && current.jobId===incoming.jobId &&
+    (incoming.baseRevision===undefined||incoming.baseRevision===current.revision) &&
     Number.isSafeInteger(incoming.seq) && incoming.seq>current.seq
 }
 
@@ -105,7 +106,7 @@ export const api={
   head:()=>request<Project>(''),
   revision:(r:string)=>request<Project>('/revisions/'+id(r)),
   edit:(body:ReturnType<typeof cut>)=>post<{revision:string,parentId:string,groupId:string}>('/edits',body,body.groupId),
-  export:(r:string)=>post<{jobId:string}>('/jobs',{kind:'export',baseRevision:r},'export-'+r),
+  export:({body,key}:{body:unknown,key:string})=>post<{jobId:string}>('/jobs',body,key),
   render:(j:string)=>request<Render>('/jobs/'+id(j)),
   artifact:(a:string)=>root+'/artifacts/'+id(a)
 }

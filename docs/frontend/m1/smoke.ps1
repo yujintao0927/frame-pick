@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$Output,
-    [int]$Port = 18764
+    [int]$Port = 18764,
+    [switch]$Recovery
 )
 $ErrorActionPreference = 'Stop'
 $cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
@@ -39,7 +40,7 @@ function Select-E01Control([string]$Selector) {
     Invoke-E01Browser 'click' @('--selector',$Selector) | Out-Null
 }
 function Save-E01Playback([string]$Revision) {
-    Wait-E01State "document.querySelector('video')?.readyState>=2 && document.querySelector('video').currentSrc.includes('/artifacts/') && JSON.parse(document.querySelector('pre').textContent).artifacts.at(-1)?.revision==='$Revision'"
+    Wait-E01State "document.querySelector('video')?.readyState>=2 && document.querySelector('video').currentSrc.startsWith('blob:') && JSON.parse(document.querySelector('pre').textContent).artifacts.at(-1)?.revision==='$Revision'"
     $scriptText = Get-Content -LiteralPath "$PSScriptRoot/browser-check.js" -Raw -Encoding utf8
     $check = Read-E01Result $scriptText
     if ($check.r -ne $Revision -or $check.frames.Count -ne 4) { throw 'Unexpected playback result' }
@@ -59,6 +60,10 @@ Invoke-E01Browser 'upload' @('--selector','input[type=file]','--files',($files.F
 Wait-E01State "document.querySelector('button.primary:enabled')"
 $puts = Read-E01Result "performance.getEntriesByType('resource').filter(e=>e.name.includes('/parts/')).length"
 if ($puts -ne 39) { throw "Expected 39 remaining PUTs, saw $puts" }
+if ($Recovery) {
+    . "$PSScriptRoot/recovery-check.ps1"
+    return
+}
 Select-E01Control 'button.primary'
 Save-E01Playback 'r1'
 # browser-check ends in the multitrack view. Apply the real cut there.

@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {api,cut,validateProject,newer,acceptArtifact,checkMedia,type Sources,type Project,type Render} from './e01.ts'
 import {delay,refresh,selectFiles,type Row} from './importer.ts'
 import {canExport,canProcess} from './upload.ts'
+import {intentFor,restoreIntent,resolveJob,verifiedBlob,type Intent} from './recovery.ts'
 import './studio.css'
 
 type Local = {captions:Record<string,string>,pictures:Record<string,boolean>,locked:boolean}
@@ -20,7 +21,9 @@ function Studio(){
   const [problem,setProblem]=useState('')
   const [pause,setPause]=useState(false)
   const [project,setProject]=useState<Project>()
-  const [artifact,setArtifact]=useState<Version>()
+  const [artifact,setArtifact]=useState<{revision:string,url:string}>()
+  useEffect(()=>()=>{if(artifact)URL.revokeObjectURL(artifact.url)},[artifact])
+  const storage=useRef('')
   const [mode,setMode]=useState(0)
   const [light,setLight]=useState(false)
   const [time,setTime]=useState(0)
@@ -44,7 +47,7 @@ function Studio(){
     if(log.at(-1)!==label)log.push(label)
     setRows(old=>({...old,[id]:row}))
   }
-  async function run(fn:()=>Promise<void>){
+  async function run(fn:()=>Promise<unknown>){
     if(active.current)return
     active.current=true
     setBusy(true);setProblem('')
@@ -57,8 +60,10 @@ function Studio(){
       const now=await refresh(manifest,update)
       setRows(now)
       if(!Object.values(now).some(r=>r.polling)){
+        storage.current='frame-pick:synthetic-E01:'+Object.keys(now).sort()
+          .map(id=>now[id].checked?.view.assetId??'-').join(':')
         setNote('已同步本机上传记录')
-        return
+        return now
       }
       await delay(400)
     }
@@ -67,6 +72,7 @@ function Studio(){
   function install(p:Project){
     validateProject(p)
     if(revision.current==='r2'&&p.revision==='r1')return
+    if(revision.current!==p.revision){setArtifact(undefined);setTime(0)}
     revision.current=p.revision
     setProject(p)
     if(p.revision==='r1')evidence.before=p
@@ -78,22 +84,30 @@ function Studio(){
     const manifest:Sources=await response.json()
     if(Object.keys(manifest).sort().join('')!=='abcdefghij')throw Error('缺少 E01 十段清单')
     setSources(manifest)
-    await sync(manifest)
-    try{install(await api.head())}
+    const now=await sync(manifest)
+    try{
+      const head=await api.head()
+      install(head)
+      const refs=head.clips.flatMap(c=>now[c.assetId]?.checked??[])
+      if(refs.length!==head.clips.length||!canExport(refs))return
+      const saved=restoreIntent(sessionStorage.getItem(storage.current),head.revision)
+      if(saved)await renderVersion(head,saved)
+    }
     catch(e){if(errorText(e)!=='PROJECT_NOT_GENERATED')throw e}
   })},[])
 
-  async function renderVersion(p:Project){
+  async function renderVersion(p:Project,intent:Intent=intentFor(p.revision)){
     const r=p.revision
     setNote('正在请求 '+r+' 的固定版本导出')
-    const {jobId}=await api.export(r)
+    sessionStorage.setItem(storage.current,JSON.stringify(intent))
+    const jobId=await resolveJob(intent,api.export)
+    sessionStorage.setItem(storage.current,JSON.stringify({...intent,jobId}))
     const cursor={revision:r,jobId,seq:-1}
     for(let n=0;n<180;n++){
       const job:Render=await api.render(jobId)
       const actual=job.revision??job.baseRevision
-      if(!actual || job.jobId!==jobId || actual!==r)throw Error('导出任务与固定版本不符')
-      if(!acceptArtifact(revision.current,r,actual))return
-      const event={revision:actual,jobId:job.jobId,seq:job.seq}
+      if(revision.current!==r)return
+      const event={revision:actual??'',baseRevision:job.baseRevision,jobId:job.jobId,seq:job.seq}
       if(newer(cursor,event)){
         cursor.seq=event.seq
         setNote([r,job.stage,job.state].join(' · '))
@@ -104,10 +118,17 @@ function Studio(){
             headers:{Range:'bytes=0-0'},cache:'no-store',redirect:'error'
           })
           await checkMedia(response,r,job.sha256)
-          if(revision.current!==r)return
+          const file=await verifiedBlob(await fetch(api.artifact(job.artifactId),
+            {cache:'no-store',redirect:'error'}),r,job.sha256)
+          const head=validateProject(await api.head())
+          if(!acceptArtifact(revision.current,r,head.revision)){
+            install(head)
+            setNote('工程已更新，旧成片未装入当前播放器')
+            return
+          }
           const result={revision:r,jobId,artifactId:job.artifactId,sha256:job.sha256}
           evidence.artifacts.push(result)
-          setArtifact(result)
+          setArtifact({revision:r,url:URL.createObjectURL(file)})
           setNote(r+' 导出已完成，播放器读取服务端文件')
           return
         }
@@ -118,13 +139,26 @@ function Studio(){
   }
   async function applyCut(p:Project){
     const body=cut(p)
-    const receipt=await api.edit(body)
+    const head=validateProject(await api.head())
+    if(head.revision!==p.revision){
+      install(head)
+      setNote('另一页已保存新版本，未提交旧操作')
+      return
+    }
+    const receipt=await api.edit(body).catch(async error=>{
+      const latest=validateProject(await api.head())
+      if(latest.revision===p.revision)throw error
+      install(latest)
+      setNote('已重新核对工程，当前为 '+latest.revision+'，没有重复提交')
+      return null
+    })
+    if(!receipt)return
     if(receipt.revision!=='r2'||receipt.parentId!==p.revision||receipt.groupId!==body.groupId)
       throw Error('编辑回执与提交不符')
     evidence.edit=body;evidence.receipt=receipt
     const next=validateProject(await api.revision(receipt.revision))
     if(next.revision!==receipt.revision)throw Error('工程版本不符')
-    setArtifact(undefined);setTime(0);install(next)
+    install(next)
     setNote('已保存 r2。请导出并回放 11 秒版本')
   }
   async function replayOld(){
@@ -140,7 +174,7 @@ function Studio(){
     if(video.current?.readyState)video.current.currentTime=clip.startUs/1e6
   }
   const ready=!problem&&allowed(project)
-  const src=artifact?.revision===project?.revision&&artifact?api.artifact(artifact.artifactId):undefined
+  const src=artifact?.revision===project?.revision?artifact?.url:undefined
   return <main className={light?'light':''}>
     <header><b>Frame Pick</b>
       {modes.map((name,i)=><button key={name} aria-pressed={mode===i} onClick={()=>setMode(i)}>{name}</button>)}
@@ -191,6 +225,7 @@ function Studio(){
             {edits.captions[current]&&<div className="subtitle">{edits.captions[current]}</div>}
           </div>
           <p>播放位置 {time.toFixed(2)} 秒　当前句 {current}　{src?'已加载导出链接':'等待当前版本导出'}</p>
+          {src&&<a href={src} download={'E01-'+project.revision+'.mp4'}>下载已核验的 {project.revision} 成片</a>}
         </section>
         <aside>
           <strong>本地演练 · 不写入导出</strong>

@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {defineConfig} from 'vite'
+import {appendFileSync} from 'node:fs'
 
 // Only the isolated development server can read the runtime credential.
 const runtime=process.env.FP_E01_RUNTIME
@@ -11,7 +12,17 @@ export default defineConfig({
   server:{
     host:'127.0.0.1',strictPort:true,cors:false,
     proxy:runtime ? {
-      [prefix]:{target:'http://127.0.0.1:'+port,changeOrigin:true}
+      [prefix]:{target:'http://127.0.0.1:'+port,changeOrigin:true,
+        configure(proxy){
+          if(process.env.FP_E01_TRACE!=='1')return
+          proxy.on('proxyRes',(response,req)=>{
+            const path=req.url.slice(prefix.length)
+            if(!/^\/(jobs$|jobs\/export-|artifacts\/|edits$)/.test(path))return
+            const line={method:req.method,path,key:req.headers['idempotency-key'],status:response.statusCode,
+              revision:response.headers['x-revision']}
+            appendFileSync(join(runtime,'requests.jsonl'),JSON.stringify(line)+'\n')
+          })
+        }}
     } : {}
   },
   plugins:[{

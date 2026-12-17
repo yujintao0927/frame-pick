@@ -37,11 +37,16 @@
   }
   const length=r==='r1'?12:11
   check(v.duration===length&&v.videoWidth===320&&v.videoHeight===180,'成片规格不符')
-  const response=await fetch(v.currentSrc,{cache:'no-store'})
+  check(v.currentSrc.startsWith('blob:')&&q('a[download]').href===v.currentSrc,'预览与下载内容不一致')
+  const response=await fetch('/api/v1/projects/synthetic-E01/artifacts/'+encodeURIComponent(artifact.artifactId),{cache:'no-store'})
   check(response.ok&&response.headers.get('X-Revision')===r,'文件版本不符')
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await response.arrayBuffer())),
     n=>n.toString(16).padStart(2,'0')).join('')
   check(response.headers.get('ETag')?.replaceAll(String.fromCharCode(34),'')===digest,'文件摘要不符')
+  const loaded=await fetch(v.currentSrc)
+  const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await loaded.arrayBuffer())),
+    n=>n.toString(16).padStart(2,'0')).join('')
+  check(actual===digest,'播放器字节不匹配')
   const frames=[]
   for(const [time,source,expected] of [[0,'a',r==='r1'?0:25],[length-10,'j',0],[length-6,'d',0],[length-.04,'i',49]]){
     const {id,number}=await seek(time+.005)

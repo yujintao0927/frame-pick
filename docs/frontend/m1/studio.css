@@ -17,7 +17,7 @@ details,aside{padding:14px;background:var(--panel);border:1px solid var(--line);
 summary{cursor:pointer}
 .tools,.clips,details{margin:12px 0}
 .file{padding:6px;border-bottom:1px solid var(--line)}
-code,[role=status]{color:var(--hot)}
+code,a,[role=status]{color:var(--hot)}
 [role=alert]{font-weight:700}
 .work{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,30%);gap:16px;align-items:start}
 .work.mode1{grid-template-columns:1fr 1fr}

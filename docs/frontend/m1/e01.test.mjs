@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {intentFor, restoreIntent, resolveJob, verifiedBlob} from './recovery.ts'
 import {identify, transfer, sha256, cut, acceptArtifact, validateProject, newer, checkMedia} from './e01.ts'
 
 const file = new File(['abcdef'], 'renamed.mov')
@@ -81,5 +82,51 @@ if(process.env.FP_E01_CONTRACT){
     assert.deepEqual(accepted,c.accepted)
     for(const row of c.artifacts)
       assert.equal(acceptArtifact(cursor.revision,row.requested,row.actual),row.display)
+  })
+}
+
+test('刷新时按原键同体续查，已知任务号不再提交，无意图不 POST',async()=>{
+  const intent=intentFor('r2')
+  const sent=[]
+  const submit=async request=>{sent.push(request);return {jobId:'job2'}}
+  assert.equal(restoreIntent(null,'r2'),null)
+  assert.equal(restoreIntent(JSON.stringify(intent),'r1'),null)
+  assert.equal(restoreIntent(JSON.stringify({...intent,key:'changed'}),'r2'),null)
+  assert.equal(restoreIntent(JSON.stringify({...intent,body:{...intent.body,baseRevision:'r1'}}),'r2'),null)
+  const job=await resolveJob(intent,submit)
+  assert.equal(await resolveJob({...intent,jobId:job},submit),'job2')
+  assert.deepEqual(sent,[intent])
+})
+test('矛盾的版本、过期任务和迟到序号均不进入播放层',()=>{
+  const cursor={revision:'r2',jobId:'j',seq:1}
+  assert.equal(newer(cursor,{...cursor,seq:2,baseRevision:'r1'}),false)
+  assert.equal(newer(cursor,{...cursor,seq:2,baseRevision:'r2'}),true)
+})
+test('播放器只使用核验过版本、ETag 与实际字节的同一份下载',async()=>{
+  const response=(version,body)=>new Response(body,{headers:{'X-Revision':version,ETag:'"'+digest+'"'}})
+  assert.equal(await (await verifiedBlob(response('r2',file),'r2',digest)).text(),'abcdef')
+  await assert.rejects(verifiedBlob(response('r1',file),'r2',digest))
+  await assert.rejects(verifiedBlob(response('r2','bad'),'r2',digest))
+})
+if(process.env.FP_RECOVERY_CONTRACT){
+  test('共享重连投影的三种刷新路径与交错事件',async()=>{
+    const c=JSON.parse(readFileSync(process.env.FP_RECOVERY_CONTRACT,'utf8'))
+    for(const row of c.refresh){
+      const calls=[]
+      const original=c.exports[row.intent]
+      const intent=restoreIntent(original?JSON.stringify({...intentFor('r2'),key:original.key,
+        body:original.body,jobId:row.jobId??undefined}):null,'r2')
+      if(intent){
+        const jobId=await resolveJob(intent,async()=>{calls.push('POST /jobs');return original.response})
+        calls.push('GET /jobs/'+jobId)
+      }
+      assert.deepEqual(calls,row.requests)
+    }
+    const cursor={revision:'r2',jobId:c.exports[0].response.jobId,seq:-1}
+    const accepted=[]
+    c.poll.forEach((event,index)=>{
+      if(newer(cursor,event)){cursor.seq=event.seq;accepted.push(index)}
+    })
+    assert.deepEqual(accepted,c.accepted)
   })
 }
