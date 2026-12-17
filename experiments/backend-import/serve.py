@@ -1,6 +1,6 @@
 """Loopback-only synthetic E01 integration. Never accepts an external DSN."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+from threading import Event, Thread
 import time
 from uuid import uuid4
 
@@ -79,6 +80,44 @@ def dispatch():
             time.sleep(.2)
 
 
+@contextmanager
+def supervised_dispatch():
+    """Keep one dispatcher attached to this API's disposable database."""
+    command = [sys.executable, "-B", __file__, "--dispatch"]
+    stopped = Event()
+    app.state.worker = subprocess.Popen(command)
+
+    def supervise():
+        delay = .25
+        started = time.monotonic()
+        while not stopped.wait(.25):
+            if app.state.worker.poll() is None:
+                continue
+            if time.monotonic() - started > 10:
+                delay = .25
+            print(f"Dispatcher exited; restarting in {delay}s", file=sys.stderr, flush=True)
+            if stopped.wait(delay):
+                return
+            delay = min(delay * 2, 5)
+            started = time.monotonic()
+            try:
+                app.state.worker = subprocess.Popen(command)
+            except OSError as exc:
+                print(f"Dispatcher launch failed: errno={exc.errno}", file=sys.stderr, flush=True)
+
+    monitor = Thread(target=supervise, name="dispatch-monitor")
+    monitor.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        monitor.join()
+        proc = app.state.worker
+        if proc.poll() is None:
+            proc.terminate()
+        proc.wait(timeout=10)
+
+
 def setup_sources(runtime, media):
     dest = runtime / "sources"
     subprocess.run([os.environ["FP_MEDIA_PYTHON"], "-B", media / "e01/generate.py", dest],
@@ -121,10 +160,7 @@ def main():
 
         (runtime / "receipts").mkdir()
         os.environ["FP_RECEIPTS"] = str(runtime / "receipts")
-        proc = subprocess.Popen([sys.executable, "-B", __file__, "--dispatch"])
-        app.state.worker = proc
-        stack.callback(proc.wait, timeout=10)
-        stack.callback(proc.terminate)
+        stack.enter_context(supervised_dispatch())
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port,
                                                access_log=False, log_level="warning"))
         app.state.server = server

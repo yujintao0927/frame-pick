@@ -29,22 +29,26 @@ def prepared(cluster, monkeypatch):
         db.execute("DROP TABLE IF EXISTS exports,revisions,sources")
         db.execute("TRUNCATE uploads,parts,jobs,assets,permission,processing")
         db.execute((HERE / "e01.sql").read_text())
-        clips = []
-        for i, key in enumerate("ajgdhi"):
-            data = key.encode()
-            db.execute("INSERT INTO uploads VALUES (%s,'alice','synthetic-E01',%s,%s,"
-                       "'ready',NULL,%s)", (key,len(data),digest(data),data))
-            db.execute("INSERT INTO sources(source,upload,expected,duration) VALUES (%s,%s,%s,2000000)",
-                       (key,key,digest(data)))
-            db.execute("INSERT INTO assets(id,upload,verification,epoch) "
-                       "VALUES (%s,%s,'succeeded',2)", ("db-"+key,key))
-            clips.append(dict(id=key,assetId=key,inUs=0,outUs=2000000,startUs=i*2000000))
-        refs, _ = projects.sources(db, list("ajgdhi"))
-        plan = dict(revision="r1", clips=clips)
-        db.execute("INSERT INTO revisions(id,snapshot,refs) VALUES ('r1',%s,%s)",
-                   (Jsonb(plan),Jsonb(refs)))
-        db.execute("INSERT INTO exports(id,revision,plan,request_key,request,snapshot,refs) "
-                   "SELECT 'job','r1','plan','test','{}',snapshot,refs FROM revisions")
+        seed_export(db)
+
+
+def seed_export(db):
+    clips = []
+    for i, key in enumerate("ajgdhi"):
+        data = key.encode()
+        db.execute("INSERT INTO uploads VALUES (%s,'alice','synthetic-E01',%s,%s,"
+                   "'ready',NULL,%s)", (key,len(data),digest(data),data))
+        db.execute("INSERT INTO sources(source,upload,expected,duration) VALUES (%s,%s,%s,2000000)",
+                   (key,key,digest(data)))
+        db.execute("INSERT INTO assets(id,upload,verification,epoch) "
+                   "VALUES (%s,%s,'succeeded',2)", ("db-"+key,key))
+        clips.append(dict(id=key,assetId=key,inUs=0,outUs=2000000,startUs=i*2000000))
+    refs, _ = projects.sources(db, list("ajgdhi"))
+    plan = dict(revision="r1", clips=clips)
+    db.execute("INSERT INTO revisions(id,snapshot,refs) VALUES ('r1',%s,%s)",
+               (Jsonb(plan),Jsonb(refs)))
+    db.execute("INSERT INTO exports(id,revision,plan,request_key,request,snapshot,refs) "
+               "SELECT 'job','r1','plan','test','{}',snapshot,refs FROM revisions")
 
 
 CHANGES = {

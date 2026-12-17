@@ -190,17 +190,32 @@ def export_status(request, project, job):
     if project != PROJECT:
         return reject(404, "NOT_FOUND")
     with connect() as db:
-        row = db.execute("SELECT revision,seq,state,stage,code,digest FROM exports WHERE id=%s",
-                         (job,)).fetchone()
-        if not row:
-            return reject(404, "NOT_FOUND")
-        rev, seq, state, stage, code, checksum = row
-        result = dict(jobId=job, baseRevision=rev, revision=rev, seq=seq, state=state, stage=stage)
-        if checksum:
-            result.update(artifactId=job, sha256=checksum)
-        if code:
-            result["error"] = dict(code=code, message=code, retryable=False, requestId=job)
-        return result
+        return export_snapshot(db, job)
+
+
+def export_snapshot(db, job):
+    row = db.execute("SELECT revision,seq,state,stage,code,digest FROM exports WHERE id=%s",
+                     (job,)).fetchone()
+    if not row:
+        return reject(404, "NOT_FOUND")
+    rev, seq, state, stage, code, checksum = row
+    result = dict(jobId=job, baseRevision=rev, revision=rev, seq=seq, state=state, stage=stage)
+    if checksum:
+        result.update(artifactId=job, sha256=checksum)
+    if code:
+        result["error"] = dict(code=code, message=code, retryable=False, requestId=job)
+    return result
+
+
+@app.post(P + "/jobs/{job}/cancel")
+def cancel_export(job: str):
+    with connect() as db:
+        # The first committed terminal state wins. Never revoke a finished artifact.
+        db.execute("""
+            UPDATE exports SET state='cancelled',seq=seq+1,deadline=NULL
+            WHERE id=%s AND state IN ('queued','running')
+        """, (job,))
+        return export_snapshot(db, job)
 
 
 app.state.export_status = export_status
@@ -240,7 +255,12 @@ def gate(db, job, epoch, previous=None, audit=None):
     """, (job,epoch)).fetchone()
     if not row or (previous and previous != row):
         raise Refused("STALE_RESULT")
-    return row, check_refs(db, row[3], audit)
+    data = check_refs(db, row[3], audit)
+    # References can block after the initial lease predicate was evaluated.
+    if not db.execute("SELECT 1 FROM exports WHERE id=%s AND deadline>clock_timestamp()",
+                      (job,)).fetchone():
+        raise Refused("STALE_RESULT")
+    return row, data
 
 
 # Reviewed as one set at media-engine ee9d10c. Protocol 1 alone also permits
@@ -275,18 +295,30 @@ def select_worker(command, needs_intervals):
         yield [command[0], "-B", str(Path(folder) / "worker.py")]
 
 
-def run_export(command, evidence_dir=None):
+def claim_export():
     with connect() as db:
-        ticket = db.execute("""
-            WITH candidate AS (
-                SELECT id FROM exports WHERE state='queued'
-                    OR (state='running' AND deadline<=clock_timestamp())
-                ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
-            )
+        candidate = db.execute("""
+            SELECT id,epoch FROM exports WHERE state='queued'
+                OR (state='running' AND deadline<=clock_timestamp())
+            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+        """).fetchone()
+        if not candidate:
+            return None
+        job, epoch = candidate
+        # In this experiment an epoch advances exactly once per execution.
+        if epoch >= 3:
+            db.execute("UPDATE exports SET state='failed',code='RECOVERY_EXHAUSTED',"
+                       "seq=seq+1,deadline=NULL WHERE id=%s", (job,))
+            return None
+        return db.execute("""
             UPDATE exports SET state='running',stage='render',epoch=epoch+1,seq=seq+1,
                 deadline=clock_timestamp()+interval '90 seconds'
-            FROM candidate WHERE exports.id=candidate.id RETURNING exports.id,epoch
-        """).fetchone()
+            WHERE id=%s RETURNING id,epoch
+        """, (job,)).fetchone()
+
+
+def run_export(command, evidence_dir=None):
+    ticket = claim_export()
     if not ticket:
         return
     job, epoch = ticket
@@ -310,7 +342,12 @@ def run_export(command, evidence_dir=None):
         def recheck():
             with connect() as db:
                 gate(db, job, epoch, saved)
-                db.execute("UPDATE exports SET seq=seq+1,stage='verify' WHERE id=%s", (job,))
+                if not db.execute(
+                    "UPDATE exports SET seq=seq+1,stage='verify' WHERE id=%s "
+                    "AND state='running' AND epoch=%s AND deadline>clock_timestamp()",
+                    (job, epoch)
+                ).rowcount:
+                    raise Refused("STALE_RESULT")
 
         needs_intervals = rev == "r2" or any(
             item["inUs"] != 0 or item["outUs"] != ref["durationUs"]
@@ -334,6 +371,11 @@ def run_export(command, evidence_dir=None):
     except (Refused, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         code = str(exc) if isinstance(exc, Refused) else "CHILD_IO"
         with connect() as db:
+            # UPDATE can evaluate its deadline before waiting on a row lock.
+            # Lock first so a failure cannot end a job after its lease expires.
+            if not db.execute("SELECT id FROM exports WHERE id=%s AND epoch=%s "
+                              "AND state='running' FOR UPDATE", (job,epoch)).fetchone():
+                return
             db.execute("UPDATE exports SET state=%s,code=%s,seq=seq+1,deadline=NULL "
                        "WHERE id=%s AND epoch=%s AND state='running' AND deadline>clock_timestamp()",
                        ("cancelled" if code == "CANCELLED" else "failed",code,job,epoch))
