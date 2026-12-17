@@ -1,5 +1,7 @@
 # M1 跨端契约样例
 
+FP02/03 的[只读选择与回听](../docs/architecture/source-context.md)分开核对 E02/E03 整句引用和 E01 授权实例。运行 `python -B contracts/source_context_test.py` 可离线验证定位边界。跨组复跑另需指定版本的实验代码和已有合成证据。
+
 FP04/08 的[离线试渲染](caption-trial.json)和 [50 个反例](caption-trial-reject.json)区分无字幕底片、目标版本、配置、回执及下载。下方命令只检查数据。[复跑说明](../docs/architecture/caption-trial.md)另附三版独立编码、漏字实验与[只读交接校验](../docs/architecture/caption-trial.md#只读交接校验)（含跨库登记/独立回执串用反例），不改变原导出能力。
 
 FP04 的[保存与撤销时序](caption-history.json)和 [62 个反例](caption-history-reject.json)复用原 E01 与模拟词时。下方命令会一并检查 r3、r4 快照、原键重放、冲突和固定版本显示。[联调说明](../docs/architecture/caption-history.md)区分本地字幕、历史回查与仍只支持 r1/r2 的导出。
