@@ -1,0 +1,8 @@
+{"id":"retake","brief":"按步骤顺序介绍经历。","segments":[["take-last","第一步，写清你负责的模块。"],["take-first","第一步，把你负责的模块写清楚。"],["note","补充第一步，说明团队分工。"]]}
+{"id":"list-scope","brief":"核对两遍录音中的联系对象。","segments":[["family","第一步，联系员工家属。"],["both","第一步，联系员工、家属。"]]}
+{"id":"negative-chain","brief":"同一家公司当前的办公规定，尚未核实。","segments":[["pause","第一步，允许远程办公……"],["yes","第一步，允许远程办公。"],["no","第一步，允许远程办公吗？不允许。"]]}
+{"id":"supplement","brief":"提醒大家如何修正填写错误。","segments":[["step","第一步，先看岗位。"],["note","补充第一步，填错后别点重新来。"]]}
+{"id":"fact-tail","brief":"同一轮投递总数，两个版本都没有核实。","segments":[["early","这轮投了十份，等我一下。"],["late","这轮投了十五份。"],["intro","今天复盘投递过程。"]]}
+{"id":"different-jobs","brief":"前后说的是不同岗位，各保留原话。","segments":[["count","一共是十份。"],["fix","刚才数字说错了，实际是十五份。"]]}
+{"id":"repeat","brief":"保留强调，按原顺序。","segments":[["first","第一步，确定自己的目标。"],["again","第一步，确定自己的目标。"]]}
+{"id":"plain-cut","brief":"同一句只留说完的版本。","segments":[["partial","先看招聘信息……"],["full","先看招聘信息里的地点。"]]}

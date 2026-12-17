@@ -19,6 +19,10 @@ python "$ev/score.py" "$run/edge/B1.jsonl" --edge
 
 回放初版可在独立检出 4b6c766 后使用相同的 director.py 命令，或直接用 evaluation 的 snapshots/B1-core.jsonl 与 B1-edge.jsonl 作为评分器 --against 输入。
 
+## FP02 · 乱序实验
+
+运行 `python experiments/ai-director/shuffle.py`。可选 `--out experiments/ai-director/runs/shuffle.json` 保存逐次输入顺序、基线决定、离线候选和待核原因，要求文件尚不存在。[复跑与结果](../../docs/ai-director/shuffle.md) 分列导入 ID、到达顺序、逻辑 ID 与转录顺序。此实验不改变 B1 和 E01 服务。
+
 ## FP02/03 · 原话与决策复核
 
 [review.py](review.py) 只读公开合成输入，复用冻结的 B1。它输出解释，不写工程，也不调用 E01 服务入口、评分器或模型。省略编号时复核全部输入。默认输出中文，`--json` 输出 UTF-8 数组。
