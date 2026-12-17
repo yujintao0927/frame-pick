@@ -1,0 +1,88 @@
+{
+  "complete": {
+    "status": 202,
+    "body": {
+      "uploadId": "u1",
+      "state": "uploaded",
+      "jobId": "j1"
+    }
+  },
+  "invalid": {
+    "jobId": "j1",
+    "uploadId": "u1",
+    "seq": 4,
+    "state": "failed",
+    "stage": "probe",
+    "uploadState": "probe_failed",
+    "error": {
+      "code": "INVALID_MEDIA",
+      "message": "无法解码，请替换文件。",
+      "retryable": false,
+      "requestId": "req1"
+    }
+  },
+  "ready": {
+    "jobId": "j9",
+    "uploadId": "u9",
+    "seq": 5,
+    "state": "succeeded",
+    "stage": "probe",
+    "uploadState": "ready",
+    "assetId": "A"
+  },
+  "unavailable": {
+    "jobId": "j3",
+    "uploadId": "u3",
+    "seq": 8,
+    "state": "failed",
+    "stage": "probe",
+    "uploadState": "probe_failed",
+    "error": {
+      "code": "PROBE_UNAVAILABLE",
+      "message": "Probe unavailable",
+      "retryable": true,
+      "requestId": "req2"
+    }
+  },
+  "retry": {
+    "status": 202,
+    "body": {
+      "jobId": "j4"
+    }
+  },
+  "latest": {
+    "uploadId": "u3",
+    "jobId": "j4"
+  },
+  "recovered": {
+    "jobId": "j4",
+    "uploadId": "u3",
+    "seq": 2,
+    "state": "succeeded",
+    "stage": "probe",
+    "uploadState": "ready",
+    "assetId": "C"
+  },
+  "events": [
+    {
+      "jobId": "j4",
+      "seq": 1
+    },
+    {
+      "jobId": "j4",
+      "seq": 2
+    },
+    {
+      "jobId": "j3",
+      "seq": 8
+    },
+    {
+      "jobId": "j4",
+      "seq": 1
+    }
+  ],
+  "accepted": [
+    0,
+    1
+  ]
+}

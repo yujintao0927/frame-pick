@@ -30,7 +30,8 @@ export function session(data: {uploadId: string, state: UploadState, jobId?: str
 }
 
 export function canUse(v: View) {
-  return !v.reconnect && v.file === 'ready' && !!v.assetId && (!v.job || v.job === 'succeeded')
+  return !v.reconnect && v.file === 'ready' && typeof v.assetId === 'string' &&
+    v.assetId.length > 0 && (!v.job || v.job === 'succeeded')
 }
 
 export function canRetry(v: View) {
@@ -51,7 +52,8 @@ export function receive(v: View, e: Job, snapshot = false): View {
   }
   return {
     uploadId:e.uploadId, jobId:e.jobId, seq:e.seq, job:e.state, file:e.uploadState,
-    assetId:e.uploadState === 'ready' && e.state === 'succeeded' ? e.assetId : undefined,
+    assetId:e.uploadState === 'ready' && e.state === 'succeeded' && e.stage === 'probe' &&
+      !('error' in e) && typeof e.assetId === 'string' && e.assetId ? e.assetId : undefined,
     error:e.error
   }
 }
