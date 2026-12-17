@@ -1,0 +1,5 @@
+fastapi==0.162.5
+psycopg[binary]==3.3.10
+httpx2==2.14.0
+pytest==9.2.0
+imageio-ffmpeg==0.8.2
